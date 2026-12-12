@@ -18,6 +18,10 @@ changes; the original history is unchanged beneath them.
 
 ## [Unreleased]
 
+### Changed
+
+- Keepalive: no commit for 63 days. GitHub disables a public repo's scheduled workflows after 60 days without activity, so this entry is that activity (2026-12-11).
+
 ### Added
 
 - **American-spelling gate** in the required `build-and-test` job: the checker
