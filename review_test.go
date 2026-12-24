@@ -92,12 +92,12 @@ func TestLeafKeyUsageMatchesTheKeyType(t *testing.T) {
 	const signAndEncipher = x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment
 
 	for _, c := range []struct {
-		name  string
-		ecdsa bool
-		want  x509.KeyUsage
-	}{{"RSA", false, signAndEncipher}, {"ECDSA", true, signOnly}} {
+		name string
+		m    *mkcert
+		want x509.KeyUsage
+	}{{"RSA", &mkcert{rsa: true}, signAndEncipher}, {"ECDSA", &mkcert{}, signOnly}, {"ML-DSA", &mkcert{mldsa: true}, signOnly}} {
 		t.Run(c.name, func(t *testing.T) {
-			m := newTestCA(t, &mkcert{ecdsa: c.ecdsa})
+			m := newTestCA(t, c.m)
 			m.certFile = filepath.Join(t.TempDir(), "c.pem")
 			m.keyFile = filepath.Join(t.TempDir(), "k.pem")
 			captureLog(t, func() { m.makeCert([]string{"localhost"}) })
@@ -250,7 +250,7 @@ func TestOrphanedCAKeyIsReported(t *testing.T) {
 }
 
 func TestSubjectKeyIDIsTruncatedSHA256(t *testing.T) {
-	m := newTestCA(t, &mkcert{})
+	m := newTestCA(t, &mkcert{rsa: true})
 	pub := x509.MarshalPKCS1PublicKey(m.caCert.PublicKey.(*rsa.PublicKey))
 	want := sha256.Sum256(pub)
 	if !bytes.Equal(m.caCert.SubjectKeyId, want[:20]) {

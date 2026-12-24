@@ -23,13 +23,22 @@ changes; the original history is unchanged beneath them.
 - **Release binaries are built with a patched Go.** `v0.1.0` was built with Go
   1.26.0, because CI installs the exact version `go.mod` names, so it missed
   every standard library security fix since. `go.mod` now has a `toolchain`
-  line naming the current patch release. The minimum Go to build from source is
-  still 1.26.0.
+  line naming the current patch release.
 - **A new `.p12` file is created with mode `0600`**, was `0644`. It holds the
   private key under a password that is published in this repository.
+- **`.p12` files are encrypted with AES-256 and SHA-256**, were RC2-40 and 3DES
+  with SHA-1. OpenSSL 3 and Node.js can now open them. Windows Server 2016 and
+  Java 11 and earlier may not be able to.
 
 ### Changed
 
+- **New CAs and certificates use ECDSA P-384 keys by default**, were RSA: 3072
+  bits for a CA and 2048 for a certificate. `-ecdsa` now means P-384, was P-256,
+  and is the default. Browsers stop trusting public CAs with P-256 keys on 15
+  March 2027. Existing CAs and certificates are not affected.
+- **A new RSA or ECDSA CA never runs past 31 December 2035**, the date NIST
+  IR 8547 stops allowing those algorithms. It still lasts at most 10 years.
+- Building from source needs Go 1.27, was 1.26.
 - `-name-constraints` and `-ca-name` now warn when the CA already exists. They
   only apply when a CA is created and were silently ignored, so an
   unconstrained CA could be taken for a constrained one.
@@ -46,6 +55,10 @@ changes; the original history is unchanged beneath them.
 
 ### Added
 
+- `-rsa` makes a CA or certificate with a 3072-bit RSA key, for clients that
+  support nothing else.
+- `-mldsa` makes a CA or certificate with an ML-DSA-87 key, a quantum-safe
+  algorithm. It is experimental: Firefox does not accept these certificates.
 - **American-spelling gate** in the required `build-and-test` job: the checker
   from `bilbospocketses/american-spelling`, pinned to v1.0.2 by commit SHA,
   fails a PR whose added lines or commit messages use a British spelling.

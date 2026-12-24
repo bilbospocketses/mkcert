@@ -8,6 +8,7 @@ import (
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -53,7 +54,7 @@ func (m *mkcert) makeCert(hosts []string) {
 		log.Fatalln("ERROR: can't create new certificates because the CA key (rootCA-key.pem) is missing")
 	}
 
-	priv, err := m.generateKey(false)
+	priv, err := m.generateKey()
 	fatalIfErr(err, "failed to generate certificate key")
 	pub := priv.(crypto.Signer).Public()
 
@@ -114,14 +115,10 @@ func (m *mkcert) makeCert(hosts []string) {
 	} else {
 		domainCert, err := x509.ParseCertificate(cert)
 		fatalIfErr(err, "failed to parse generated certificate")
-		// pkcs12.Encode was deprecated in go-pkcs12 v0.3.0 in favour of the
-		// explicit encoders. LegacyRC2 is the one that keeps the previous
-		// behaviour byte for byte -- same algorithms, same iteration counts,
-		// and rand.Reader baked in -- so the bump does not silently change
-		// what a ".p12" is encrypted with. Legacy (3DES) is more widely
-		// readable and Modern (AES-256) is more secure; either is a
-		// deliberate behaviour change, not a dependency bump.
-		pfxData, err := pkcs12.LegacyRC2.Encode(priv, domainCert, []*x509.Certificate{m.caCert}, "changeit")
+		// AES-256 and SHA-256, readable by OpenSSL 1.1.1, Java 12 and Windows
+		// Server 2019 or later. Named by year rather than pkcs12.Modern, which
+		// may change its algorithms in a dependency update.
+		pfxData, err := pkcs12.Modern2023.Encode(priv, domainCert, []*x509.Certificate{m.caCert}, "changeit")
 		fatalIfErr(err, "failed to generate PKCS#12")
 		err = os.WriteFile(p12File, pfxData, 0600)
 		fatalIfErr(err, "failed to save PKCS#12")
@@ -137,7 +134,7 @@ func (m *mkcert) makeCert(hosts []string) {
 		}
 	} else {
 		log.Printf("\nThe PKCS#12 bundle is at \"%s\" ✅\n", p12File)
-		log.Printf("\nThe legacy PKCS#12 encryption password is the often hardcoded default \"changeit\" ℹ️\n\n")
+		log.Printf("\nThe PKCS#12 encryption password is the often hardcoded default \"changeit\" ℹ️\n\n")
 	}
 
 	log.Printf("It will expire on %s 🗓\n\n", expiration.Format("2 January 2006"))
@@ -184,14 +181,27 @@ func (m *mkcert) printHosts(hosts []string) {
 	}
 }
 
-func (m *mkcert) generateKey(rootCA bool) (crypto.PrivateKey, error) {
-	if m.ecdsa {
-		return ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	}
-	if rootCA {
+// generateKey makes a CA or leaf key of the type the flags ask for.
+func (m *mkcert) generateKey() (crypto.PrivateKey, error) {
+	switch {
+	case m.rsa:
 		return rsa.GenerateKey(rand.Reader, 3072)
+	case m.mldsa:
+		return mldsa.GenerateKey(mldsa.MLDSA87())
+	default:
+		return ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	}
-	return rsa.GenerateKey(rand.Reader, 2048)
+}
+
+// noteKeyType tells the user what the key types in play mean for clients.
+func (m *mkcert) noteKeyType() {
+	ca := m.caCert.PublicKeyAlgorithm
+	if m.mldsa || ca == x509.MLDSA {
+		log.Printf("Note: ML-DSA is experimental. Firefox does not accept it, and other software may not either.")
+	}
+	if m.rsa && ca != x509.RSA || m.mldsa && ca != x509.MLDSA {
+		log.Printf("Note: the CA in %q already exists and signs with its own %s key. For a CA of the type you asked for, set $CAROOT to an empty folder.", m.CAROOT, ca)
+	}
 }
 
 // sanitizeFileName reduces a certificate subject to a single safe path element.
@@ -405,7 +415,7 @@ func checkNoOrphanedKey(caRoot string) error {
 }
 
 func (m *mkcert) newCA() {
-	priv, err := m.generateKey(true)
+	priv, err := m.generateKey()
 	fatalIfErr(err, "failed to generate the CA key")
 	pub := priv.(crypto.Signer).Public()
 
@@ -463,6 +473,12 @@ func (m *mkcert) newCATemplate(skid []byte) (*x509.Certificate, error) {
 		organization, commonName = m.caName, m.caName
 	}
 
+	now := time.Now()
+	expiration, err := caExpiration(now, m.mldsa)
+	if err != nil {
+		return nil, err
+	}
+
 	tpl := &x509.Certificate{
 		SerialNumber: randomSerialNumber(),
 		Subject: pkix.Name{
@@ -478,8 +494,8 @@ func (m *mkcert) newCATemplate(skid []byte) (*x509.Certificate, error) {
 		},
 		SubjectKeyId: skid,
 
-		NotAfter:  time.Now().AddDate(10, 0, 0),
-		NotBefore: time.Now(),
+		NotAfter:  expiration,
+		NotBefore: now,
 
 		KeyUsage: x509.KeyUsageCertSign,
 
@@ -502,6 +518,23 @@ func (m *mkcert) newCATemplate(skid []byte) (*x509.Certificate, error) {
 	}
 
 	return tpl, nil
+}
+
+// classicalCAEnd is the last moment a new RSA or ECDSA CA may be valid. NIST
+// IR 8547 disallows both algorithms after 2035.
+var classicalCAEnd = time.Date(2035, 12, 31, 23, 59, 59, 0, time.UTC)
+
+// caExpiration returns a new CA's notAfter: 10 years, but no later than
+// classicalCAEnd unless the CA has a quantum-safe key.
+func caExpiration(now time.Time, quantumSafe bool) (time.Time, error) {
+	expiration := now.AddDate(10, 0, 0)
+	if quantumSafe || !expiration.After(classicalCAEnd) {
+		return expiration, nil
+	}
+	if !now.Before(classicalCAEnd) {
+		return time.Time{}, fmt.Errorf("an RSA or ECDSA CA can't be valid after %s, use -mldsa", classicalCAEnd.Format("2 January 2006"))
+	}
+	return classicalCAEnd, nil
 }
 
 // certExpiration returns a leaf certificate's notAfter. days <= 0 keeps

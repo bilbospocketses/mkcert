@@ -4,7 +4,7 @@ Thanks for your interest. This covers building, testing, and how changes land.
 
 ## Prerequisites
 
-- **Go 1.26 or later.** The floor is the `go` directive in `go.mod`. CI and
+- **Go 1.27 or later.** The floor is the `go` directive in `go.mod`. CI and
   releases build with the `toolchain` line below it, which names a patched Go
   release. Dependabot does not update that line: raise it when Go publishes a
   security release, and always before a release of this project.
