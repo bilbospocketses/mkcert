@@ -38,7 +38,8 @@ changes; the original history is unchanged beneath them.
   March 2027. Existing CAs and certificates are not affected.
 - **A new RSA or ECDSA CA never runs past 31 December 2035**, the date NIST
   IR 8547 stops allowing those algorithms. It still lasts at most 10 years.
-- Building from source needs Go 1.27, was 1.26.
+- Building from source needs Go 1.27, was 1.26. CI moves to staticcheck 2026.2.2,
+  the version that can read it.
 - `-name-constraints` and `-ca-name` now warn when the CA already exists. They
   only apply when a CA is created and were silently ignored, so an
   unconstrained CA could be taken for a constrained one.

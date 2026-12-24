@@ -17,7 +17,7 @@ env:
   # staticcheck used to be installed @latest, which recompiled it from source on
   # every job and silently changed the lint surface whenever upstream released.
   # A pinned version means a new finding is our code changing, not the linter.
-  STATICCHECK_VERSION: "2026.2.1"
+  STATICCHECK_VERSION: "2026.2.2"
 
 jobs:
   test:
