@@ -15,7 +15,8 @@ import (
 
 var (
 	FirefoxProfiles = []string{os.Getenv("HOME") + "/.mozilla/firefox/*",
-		os.Getenv("HOME") + "/snap/firefox/common/.mozilla/firefox/*"}
+		os.Getenv("HOME") + "/snap/firefox/common/.mozilla/firefox/*",
+		xdgDir("XDG_CONFIG_HOME", ".config") + "/mozilla/firefox/*"}
 	NSSBrowsers = "Firefox and/or Chrome/Chromium"
 
 	SystemTrustFilename string
@@ -31,6 +32,8 @@ func init() {
 		CertutilInstallHelp = "yum install nss-tools"
 	case binaryExists("zypper"):
 		CertutilInstallHelp = "zypper install mozilla-nss-tools"
+	case binaryExists("pacman"):
+		CertutilInstallHelp = "pacman -S nss"
 	}
 	if pathExists("/etc/pki/ca-trust/source/anchors/") {
 		SystemTrustFilename = "/etc/pki/ca-trust/source/anchors/%s.pem"

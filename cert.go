@@ -10,7 +10,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
-	"crypto/sha1"
+	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/asn1"
@@ -25,6 +25,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -56,7 +57,7 @@ func (m *mkcert) makeCert(hosts []string) {
 	fatalIfErr(err, "failed to generate certificate key")
 	pub := priv.(crypto.Signer).Public()
 
-	expiration := certExpiration(time.Now(), m.days)
+	expiration := m.leafExpiration()
 
 	tpl := &x509.Certificate{
 		SerialNumber: randomSerialNumber(),
@@ -67,19 +68,11 @@ func (m *mkcert) makeCert(hosts []string) {
 
 		NotBefore: time.Now(), NotAfter: expiration,
 
-		KeyUsage: x509.KeyUsageKeyEncipherment | x509.KeyUsageDigitalSignature,
+		KeyUsage: leafKeyUsage(pub),
 	}
 
 	for _, h := range hosts {
-		if ip := net.ParseIP(h); ip != nil {
-			tpl.IPAddresses = append(tpl.IPAddresses, ip)
-		} else if email, err := mail.ParseAddress(h); err == nil && email.Address == h {
-			tpl.EmailAddresses = append(tpl.EmailAddresses, h)
-		} else if uriName, err := url.Parse(h); err == nil && uriName.Scheme != "" && uriName.Host != "" {
-			tpl.URIs = append(tpl.URIs, uriName)
-		} else {
-			tpl.DNSNames = append(tpl.DNSNames, h)
-		}
+		addSAN(tpl, h)
 	}
 
 	if m.client {
@@ -119,7 +112,8 @@ func (m *mkcert) makeCert(hosts []string) {
 			fatalIfErr(err, "failed to save certificate key")
 		}
 	} else {
-		domainCert, _ := x509.ParseCertificate(cert)
+		domainCert, err := x509.ParseCertificate(cert)
+		fatalIfErr(err, "failed to parse generated certificate")
 		// pkcs12.Encode was deprecated in go-pkcs12 v0.3.0 in favour of the
 		// explicit encoders. LegacyRC2 is the one that keeps the previous
 		// behaviour byte for byte -- same algorithms, same iteration counts,
@@ -129,7 +123,7 @@ func (m *mkcert) makeCert(hosts []string) {
 		// deliberate behaviour change, not a dependency bump.
 		pfxData, err := pkcs12.LegacyRC2.Encode(priv, domainCert, []*x509.Certificate{m.caCert}, "changeit")
 		fatalIfErr(err, "failed to generate PKCS#12")
-		err = os.WriteFile(p12File, pfxData, 0644)
+		err = os.WriteFile(p12File, pfxData, 0600)
 		fatalIfErr(err, "failed to save PKCS#12")
 	}
 
@@ -147,6 +141,29 @@ func (m *mkcert) makeCert(hosts []string) {
 	}
 
 	log.Printf("It will expire on %s 🗓\n\n", expiration.Format("2 January 2006"))
+}
+
+// leafKeyUsage returns the key usages that fit a leaf's public key.
+// keyEncipherment means RSA key transport, which no other key type can do, and
+// RFC 8813 forbids it on an elliptic curve certificate.
+func leafKeyUsage(pub crypto.PublicKey) x509.KeyUsage {
+	if _, ok := pub.(*rsa.PublicKey); ok {
+		return x509.KeyUsageKeyEncipherment | x509.KeyUsageDigitalSignature
+	}
+	return x509.KeyUsageDigitalSignature
+}
+
+// addSAN adds a name that normalizeName accepted to the matching SAN field.
+func addSAN(tpl *x509.Certificate, h string) {
+	if ip := net.ParseIP(h); ip != nil {
+		tpl.IPAddresses = append(tpl.IPAddresses, ip)
+	} else if email, err := mail.ParseAddress(h); err == nil && email.Address == h {
+		tpl.EmailAddresses = append(tpl.EmailAddresses, h)
+	} else if uriName, err := url.Parse(h); err == nil && uriName.Scheme != "" && uriName.Host != "" {
+		tpl.URIs = append(tpl.URIs, uriName)
+	} else {
+		tpl.DNSNames = append(tpl.DNSNames, h)
+	}
 }
 
 func (m *mkcert) printHosts(hosts []string) {
@@ -224,8 +241,10 @@ func (m *mkcert) fileNames(hosts []string) (certFile, keyFile, p12File string) {
 	return
 }
 
-// oidExtensionBasicConstraints is 2.5.29.19.
-var oidExtensionBasicConstraints = asn1.ObjectIdentifier{2, 5, 29, 19}
+var (
+	oidExtensionSubjectAltName   = asn1.ObjectIdentifier{2, 5, 29, 17}
+	oidExtensionBasicConstraints = asn1.ObjectIdentifier{2, 5, 29, 19}
+)
 
 // safeCSRExtensions filters the extensions a CSR requested before they are
 // copied into a certificate signed by the local root.
@@ -275,7 +294,7 @@ func (m *mkcert) makeCertFromCSR() {
 	fatalIfErr(err, "failed to parse the CSR")
 	fatalIfErr(csr.CheckSignature(), "invalid CSR signature")
 
-	expiration := certExpiration(time.Now(), m.days)
+	expiration := m.leafExpiration()
 	tpl := &x509.Certificate{
 		SerialNumber:    randomSerialNumber(),
 		Subject:         csr.Subject,
@@ -283,15 +302,22 @@ func (m *mkcert) makeCertFromCSR() {
 
 		NotBefore: time.Now(), NotAfter: expiration,
 
-		// If the CSR does not request a SAN extension, fix it up for them as
-		// the Common Name field does not work in modern browsers. Otherwise,
-		// this will get overridden.
-		DNSNames: []string{csr.Subject.CommonName},
-
-		// Likewise, if the CSR does not set KUs and EKUs, fix it up as Apple
-		// platforms require serverAuth for TLS.
-		KeyUsage:    x509.KeyUsageKeyEncipherment | x509.KeyUsageDigitalSignature,
+		// If the CSR does not set KUs and EKUs, fix it up as Apple platforms
+		// require serverAuth for TLS. Otherwise, this will get overridden.
+		KeyUsage:    leafKeyUsage(csr.PublicKey),
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+
+	// Likewise, if the CSR does not request a SAN extension, use the Common
+	// Name, as that field does not work in modern browsers.
+	if !slices.ContainsFunc(csr.Extensions, func(e pkix.Extension) bool {
+		return e.Id.Equal(oidExtensionSubjectAltName)
+	}) {
+		if name, err := normalizeName(csr.Subject.CommonName); err == nil {
+			addSAN(tpl, name)
+		} else {
+			log.Printf("Warning: the CSR requests no names and its Common Name %q is not one, so TLS clients will not accept this certificate for any server", csr.Subject.CommonName)
+		}
 	}
 
 	if m.client {
@@ -331,7 +357,17 @@ func (m *mkcert) makeCertFromCSR() {
 // loadCA will load or create the CA at CAROOT.
 func (m *mkcert) loadCA() {
 	if !pathExists(filepath.Join(m.CAROOT, rootName)) {
+		fatalIfErr(checkNoOrphanedKey(m.CAROOT), "can't create a new CA")
 		m.newCA()
+	} else {
+		// These describe a CA being created. Staying silent would leave the
+		// user believing that an unconstrained CA is constrained.
+		if m.nameConstraints != "" {
+			log.Printf("Warning: -name-constraints has no effect, because the CA in %q already exists", m.CAROOT)
+		}
+		if m.caName != "" {
+			log.Printf("Warning: -ca-name has no effect, because the CA in %q already exists", m.CAROOT)
+		}
 	}
 
 	certPEMBlock, err := os.ReadFile(filepath.Join(m.CAROOT, rootName))
@@ -357,6 +393,17 @@ func (m *mkcert) loadCA() {
 	fatalIfErr(err, "failed to parse the CA key")
 }
 
+// checkNoOrphanedKey reports a CA key whose certificate is missing. newCA would
+// otherwise overwrite that key, or fail on its read-only mode with an error
+// that does not say what is wrong.
+func checkNoOrphanedKey(caRoot string) error {
+	keyPath := filepath.Join(caRoot, rootKeyName)
+	if !pathExists(keyPath) {
+		return nil
+	}
+	return fmt.Errorf("%q exists but %s does not; restore the certificate, or delete the key to start over", keyPath, rootName)
+}
+
 func (m *mkcert) newCA() {
 	priv, err := m.generateKey(true)
 	fatalIfErr(err, "failed to generate the CA key")
@@ -372,9 +419,10 @@ func (m *mkcert) newCA() {
 	_, err = asn1.Unmarshal(spkiASN1, &spki)
 	fatalIfErr(err, "failed to decode public key")
 
-	skid := sha1.Sum(spki.SubjectPublicKey.Bytes)
+	// RFC 7093 method 1: the leftmost 160 bits of the SHA-256 hash.
+	skid := sha256.Sum256(spki.SubjectPublicKey.Bytes)
 
-	tpl, err := m.newCATemplate(skid[:])
+	tpl, err := m.newCATemplate(skid[:20])
 	fatalIfErr(err, "failed to build the CA certificate template")
 
 	// Constraining one name type leaves the other wide open, and a half-
@@ -466,6 +514,28 @@ func certExpiration(now time.Time, days int) time.Time {
 	// 825 days, the limit that macOS/iOS apply to all certificates,
 	// including custom roots. See https://support.apple.com/en-us/HT210176.
 	return now.AddDate(2, 3, 0)
+}
+
+// leafExpiration returns a new leaf's notAfter: certExpiration's answer, or the
+// CA's own notAfter if that comes first, since no client accepts a certificate
+// after its issuer has expired. It fails if the CA already has.
+func leafExpiration(now time.Time, days int, ca *x509.Certificate) (notAfter time.Time, capped bool, err error) {
+	if now.After(ca.NotAfter) {
+		return time.Time{}, false, fmt.Errorf("the local CA expired on %s", ca.NotAfter.Format("2 January 2006"))
+	}
+	if exp := certExpiration(now, days); !exp.After(ca.NotAfter) {
+		return exp, false, nil
+	}
+	return ca.NotAfter, true, nil
+}
+
+func (m *mkcert) leafExpiration() time.Time {
+	expiration, capped, err := leafExpiration(time.Now(), m.days, m.caCert)
+	fatalIfErr(err, "can't create new certificates")
+	if capped {
+		log.Printf("Note: the certificate expires early, together with the local CA that signs it")
+	}
+	return expiration
 }
 
 // appleValidityLimitDays is the ceiling macOS and iOS apply to any certificate,

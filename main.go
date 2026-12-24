@@ -63,7 +63,8 @@ const advancedUsage = `Advanced options:
 
 	-csr CSR
 	    Generate a certificate based on the supplied CSR. Conflicts with
-	    all other flags and arguments except -install and -cert-file.
+	    all other flags and arguments except -install, -cert-file, -days,
+	    -name-constraints and -ca-name.
 
 	-days INT
 	    Validity period of the generated certificate, in days. The default
@@ -160,8 +161,8 @@ func main() {
 	if *installFlag && *uninstallFlag {
 		log.Fatalln("ERROR: you can't set -install and -uninstall at the same time")
 	}
-	if *csrFlag != "" && (*pkcs12Flag || *ecdsaFlag || *clientFlag) {
-		log.Fatalln("ERROR: can only combine -csr with -install and -cert-file")
+	if *csrFlag != "" && (*pkcs12Flag || *ecdsaFlag || *clientFlag || *keyFileFlag != "" || *p12FileFlag != "") {
+		log.Fatalln("ERROR: can only combine -csr with -install, -cert-file, -days, -name-constraints and -ca-name")
 	}
 	if *csrFlag != "" && flag.NArg() != 0 {
 		log.Fatalln("ERROR: can't specify extra arguments when using -csr")
@@ -256,28 +257,39 @@ func (m *mkcert) Run(args []string) {
 		return
 	}
 
-	hostnameRegexp := regexp.MustCompile(`(?i)^(\*\.)?[0-9a-z_-]([0-9a-z._-]*[0-9a-z_-])?$`)
 	for i, name := range args {
-		if ip := net.ParseIP(name); ip != nil {
-			continue
-		}
-		if email, err := mail.ParseAddress(name); err == nil && email.Address == name {
-			continue
-		}
-		if uriName, err := url.Parse(name); err == nil && uriName.Scheme != "" && uriName.Host != "" {
-			continue
-		}
-		punycode, err := idna.ToASCII(name)
+		normalized, err := normalizeName(name)
 		if err != nil {
-			log.Fatalf("ERROR: %q is not a valid hostname, IP, URL or email: %s", name, err)
+			log.Fatalf("ERROR: %s", err)
 		}
-		args[i] = punycode
-		if !hostnameRegexp.MatchString(punycode) {
-			log.Fatalf("ERROR: %q is not a valid hostname, IP, URL or email", name)
-		}
+		args[i] = normalized
 	}
 
 	m.makeCert(args)
+}
+
+var hostnameRegexp = regexp.MustCompile(`(?i)^(\*\.)?[0-9a-z_-]([0-9a-z._-]*[0-9a-z_-])?$`)
+
+// normalizeName checks that name can go in a certificate and returns it in the
+// form addSAN expects: a hostname in punycode, anything else unchanged.
+func normalizeName(name string) (string, error) {
+	if ip := net.ParseIP(name); ip != nil {
+		return name, nil
+	}
+	if email, err := mail.ParseAddress(name); err == nil && email.Address == name {
+		return name, nil
+	}
+	if uriName, err := url.Parse(name); err == nil && uriName.Scheme != "" && uriName.Host != "" {
+		return name, nil
+	}
+	punycode, err := idna.ToASCII(name)
+	if err != nil {
+		return "", fmt.Errorf("%q is not a valid hostname, IP, URL or email: %s", name, err)
+	}
+	if !hostnameRegexp.MatchString(punycode) {
+		return "", fmt.Errorf("%q is not a valid hostname, IP, URL or email", name)
+	}
+	return punycode, nil
 }
 
 func getCAROOT() string {
@@ -391,7 +403,7 @@ func storeEnabled(name string) bool {
 		return true
 	}
 	for _, store := range strings.Split(stores, ",") {
-		if store == name {
+		if strings.TrimSpace(store) == name {
 			return true
 		}
 	}

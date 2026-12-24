@@ -18,8 +18,30 @@ changes; the original history is unchanged beneath them.
 
 ## [Unreleased]
 
+### Security
+
+- **Release binaries are built with a patched Go.** `v0.1.0` was built with Go
+  1.26.0, because CI installs the exact version `go.mod` names, so it missed
+  every standard library security fix since. `go.mod` now has a `toolchain`
+  line naming the current patch release. The minimum Go to build from source is
+  still 1.26.0.
+- **A new `.p12` file is created with mode `0600`**, was `0644`. It holds the
+  private key under a password that is published in this repository.
+
 ### Changed
 
+- `-name-constraints` and `-ca-name` now warn when the CA already exists. They
+  only apply when a CA is created and were silently ignored, so an
+  unconstrained CA could be taken for a constrained one.
+- A certificate no longer outlives the CA that signs it: its expiry stops at
+  the CA's, with a note. An expired CA is an error; it used to go on issuing
+  certificates nothing accepts.
+- `-csr` refuses `-key-file` and `-p12-file`, which it ignored. The help text
+  now lists `-days`, `-name-constraints` and `-ca-name` as usable with it.
+- The subject key identifier of a new CA is a truncated SHA-256 hash (RFC 7093),
+  was SHA-1. Existing CAs are not affected.
+- `golang.org/x/net` 0.65.0, `golang.org/x/sys` 0.51.0, `go-pkcs12` 0.8.0, and
+  the workflow actions.
 - Keepalive: no commit for 63 days. GitHub disables a public repo's scheduled workflows after 60 days without activity, so this entry is that activity (2026-12-11).
 
 ### Added
@@ -30,6 +52,20 @@ changes; the original history is unchanged beneath them.
 
 ### Fixed
 
+- Certificates for ECDSA keys no longer claim `keyEncipherment`, an RSA-only
+  usage that RFC 8813 forbids on them.
+- A CSR without a SAN has its Common Name used as one, but always as a DNS name.
+  An IP address now becomes an IP SAN, and an empty or free-text Common Name is
+  left out with a warning instead of becoming a malformed DNS name.
+- On Linux, `-install` also reaches the per-user stores Firefox and Chrome now
+  use, `~/.config/mozilla/firefox` and `~/.local/share/pki/nssdb`.
+- On Arch, a missing `certutil` is reported with the command that installs it,
+  not as "not available on your platform".
+- `-uninstall` on Windows no longer fails when the CA is not installed, as on
+  Linux.
+- A CA key whose certificate is missing is reported as that, not as "permission
+  denied". Where the key was writable it was silently overwritten.
+- `TRUST_STORES` accepts spaces after its commas.
 - `CONTRIBUTING.md` now lists `CodeQL` among the required checks. It was made
   required after the file was written, so the list named only `build-and-test`
   and `Scorecard analysis`.

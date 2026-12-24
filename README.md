@@ -133,7 +133,8 @@ To only install the local root CA into a subset of them, you can set the `TRUST_
 
 	-csr CSR
 	    Generate a certificate based on the supplied CSR. Conflicts with
-	    all other flags and arguments except -install and -cert-file.
+	    all other flags and arguments except -install, -cert-file, -days,
+	    -name-constraints and -ca-name.
 
 	-days INT
 	    Validity period of the generated certificate, in days. The default

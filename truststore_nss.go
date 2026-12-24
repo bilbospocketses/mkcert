@@ -20,6 +20,7 @@ var (
 	certutilPath string
 	nssDBs       = []string{
 		filepath.Join(os.Getenv("HOME"), ".pki/nssdb"),
+		filepath.Join(xdgDir("XDG_DATA_HOME", ".local/share"), "pki/nssdb"),  // Chrome, when it exists
 		filepath.Join(os.Getenv("HOME"), "snap/chromium/current/.pki/nssdb"), // Snapcraft
 		"/etc/pki/nssdb", // CentOS 7
 	}
@@ -35,6 +36,15 @@ var (
 		"C:\\Program Files\\Mozilla Firefox",
 	}
 )
+
+// xdgDir returns an XDG base directory: the variable if it is set, else the
+// default the specification gives, under HOME.
+func xdgDir(env, fallback string) string {
+	if dir := os.Getenv(env); dir != "" {
+		return dir
+	}
+	return filepath.Join(os.Getenv("HOME"), fallback)
+}
 
 func init() {
 	allPaths := append(append([]string{}, nssDBs...), firefoxPaths...)
