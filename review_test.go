@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -158,6 +159,20 @@ func TestCSRCommonNameFallback(t *testing.T) {
 			t.Errorf("DNS names = %q, IPs = %v, want only the IP", cert.DNSNames, cert.IPAddresses)
 		}
 	})
+	for name, tpl := range map[string]*x509.CertificateRequest{
+		"email address":     {Subject: pkix.Name{CommonName: "jane@example.test"}},
+		"requested address": {EmailAddresses: []string{"jane@example.test"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cert, _ := signCSR(t, m, tpl)
+			if len(cert.DNSNames) != 0 || !slices.Equal(cert.EmailAddresses, []string{"jane@example.test"}) {
+				t.Errorf("DNS names = %q, emails = %q, want only the email", cert.DNSNames, cert.EmailAddresses)
+			}
+			if !slices.Contains(cert.ExtKeyUsage, x509.ExtKeyUsageEmailProtection) {
+				t.Errorf("extended key usage = %v, which does not allow email", cert.ExtKeyUsage)
+			}
+		})
+	}
 	for _, cn := range []string{"", "Jane Doe"} {
 		t.Run("not a name: "+cn, func(t *testing.T) {
 			cert, out := signCSR(t, m, &x509.CertificateRequest{Subject: pkix.Name{Organization: []string{"x"}, CommonName: cn}})
@@ -337,24 +352,40 @@ func TestIssuedCertificatesStopAtTheCA(t *testing.T) {
 }
 
 // A Firefox that is not in one of firefoxPaths was never noticed, so -install
-// skipped its profiles without a word.
-func TestAFirefoxProfileAloneMakesNSSAvailable(t *testing.T) {
-	dbs, paths, profiles := nssDBs, firefoxPaths, FirefoxProfiles
-	defer func() { nssDBs, firefoxPaths, FirefoxProfiles = dbs, paths, profiles }()
+// skipped its profiles without a word. With no certutil, every path that finds
+// the profile only prints a message naming the browsers, and changes nothing.
+func TestAFirefoxProfileAloneIsNoticed(t *testing.T) {
+	dbs, paths, profiles, certutil, help := nssDBs, firefoxPaths, FirefoxProfiles, hasCertutil, CertutilInstallHelp
+	defer func() {
+		nssDBs, firefoxPaths, FirefoxProfiles, hasCertutil, CertutilInstallHelp = dbs, paths, profiles, certutil, help
+	}()
 
 	dir := t.TempDir()
 	nssDBs, firefoxPaths, FirefoxProfiles = nil, nil, []string{filepath.Join(dir, "*")}
+	hasCertutil, CertutilInstallHelp = false, "get certutil"
+	t.Setenv("TRUST_STORES", "nss")
+	t.Setenv("CAROOT", t.TempDir())
+	out := t.TempDir()
+	m := &mkcert{certFile: filepath.Join(out, "c.pem"), keyFile: filepath.Join(out, "k.pem")}
+
+	check := func(want bool) {
+		t.Helper()
+		for name, f := range map[string]func(){
+			"a plain run": func() { m.Run([]string{"a.test"}) }, "-install": m.install, "-uninstall": m.uninstall,
+		} {
+			if out := captureLog(t, f); strings.Contains(out, NSSBrowsers) != want {
+				t.Errorf("%s: noticed = %v, want %v: %q", name, !want, want, out)
+			}
+		}
+	}
+
 	profile := filepath.Join(dir, "abc.default")
 	if err := os.Mkdir(profile, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if nssAvailable() {
-		t.Error("a profile directory without a certificate store counted as one")
-	}
+	check(false) // a profile without a certificate store
 	if err := os.WriteFile(filepath.Join(profile, "cert9.db"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if !nssAvailable() {
-		t.Error("a Firefox profile with a certificate store was not noticed")
-	}
+	check(true)
 }

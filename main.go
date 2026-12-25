@@ -234,7 +234,7 @@ func (m *mkcert) Run(args []string) {
 			warning = true
 			log.Println("Note: the local CA is not installed in the system trust store.")
 		}
-		if storeEnabled("nss") && hasNSS && CertutilInstallHelp != "" && !m.checkNSS() {
+		if storeEnabled("nss") && nssAvailable() && CertutilInstallHelp != "" && !m.checkNSS() {
 			warning = true
 			log.Printf("Note: the local CA is not installed in the %s trust store.", NSSBrowsers)
 		}
@@ -330,7 +330,7 @@ func (m *mkcert) install() {
 			m.ignoreCheckFailure = true // TODO: replace with a check for a successful install
 		}
 	}
-	if storeEnabled("nss") && hasNSS {
+	if storeEnabled("nss") && nssAvailable() {
 		if m.checkNSS() {
 			log.Printf("The local CA is already installed in the %s trust store! 👍", NSSBrowsers)
 		} else {
@@ -360,7 +360,7 @@ func (m *mkcert) install() {
 }
 
 func (m *mkcert) uninstall() {
-	if storeEnabled("nss") && hasNSS {
+	if storeEnabled("nss") && nssAvailable() {
 		if hasCertutil {
 			m.uninstallNSS()
 		} else if CertutilInstallHelp != "" {

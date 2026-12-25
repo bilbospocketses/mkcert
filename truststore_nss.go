@@ -16,7 +16,6 @@ import (
 )
 
 var (
-	hasNSS       bool
 	hasCertutil  bool
 	certutilPath string
 	nssDBs       = []string{
@@ -59,8 +58,6 @@ func nssAvailable() bool {
 }
 
 func init() {
-	hasNSS = nssAvailable()
-
 	switch runtime.GOOS {
 	case "darwin":
 		switch {
