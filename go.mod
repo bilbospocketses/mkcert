@@ -7,7 +7,6 @@ toolchain go1.27.5
 // Look for the CA in the system store on Windows and macOS even when
 // SSL_CERT_FILE or SSL_CERT_DIR is set. Since Go 1.27 they replace that store,
 // so an installed CA would seem to be missing.
-godebug x509sslcertoverrideplatform=0
 
 require (
 	golang.org/x/net v0.65.0
