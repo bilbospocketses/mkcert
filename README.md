@@ -197,6 +197,9 @@ everyday one keeps working in every browser:
 CAROOT="$HOME/mkcert-mldsa" mkcert -mldsa example.test
 ```
 
+`-install` stops at the first trust store that refuses the CA. Set `TRUST_STORES`
+to choose the [stores](#supported-root-stores) it uses.
+
 ### S/MIME
 
 mkcert automatically generates an S/MIME certificate if one of the supplied names is an email address.

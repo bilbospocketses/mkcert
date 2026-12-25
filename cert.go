@@ -196,8 +196,10 @@ func (m *mkcert) generateKey() (crypto.PrivateKey, error) {
 // noteKeyType tells the user what the key types in play mean for clients.
 func (m *mkcert) noteKeyType() {
 	ca := m.caCert.PublicKeyAlgorithm
-	if m.mldsa || ca == x509.MLDSA {
+	if m.mldsa {
 		log.Printf("Note: ML-DSA is experimental. Firefox does not accept it, and other software may not either.")
+	} else if ca == x509.MLDSA {
+		log.Printf("Note: the CA in %q uses ML-DSA, which is experimental. Firefox does not accept it, and other software may not either.", m.CAROOT)
 	}
 	if m.rsa && ca != x509.RSA || m.mldsa && ca != x509.MLDSA {
 		log.Printf("Note: the CA in %q already exists and signs with its own %s key. For a CA of the type you asked for, set $CAROOT to an empty folder.", m.CAROOT, ca)
@@ -527,7 +529,7 @@ var classicalCAEnd = time.Date(2035, 12, 31, 23, 59, 59, 0, time.UTC)
 // caExpiration returns a new CA's notAfter: 10 years, but no later than
 // classicalCAEnd unless the CA has a quantum-safe key.
 func caExpiration(now time.Time, quantumSafe bool) (time.Time, error) {
-	expiration := now.AddDate(10, 0, 0)
+	expiration := now.UTC().AddDate(10, 0, 0)
 	if quantumSafe || !expiration.After(classicalCAEnd) {
 		return expiration, nil
 	}

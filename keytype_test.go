@@ -6,6 +6,7 @@ package main
 
 import (
 	"bytes"
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/mldsa"
@@ -16,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -84,6 +86,9 @@ func TestClassicalCAsEndBy2035(t *testing.T) {
 		{"capped on the last day", date(2035, 12, 31), false, end},
 		{"ML-DSA is not capped", date(2026, 12, 24), true, date(2036, 12, 24)},
 		{"ML-DSA works after 2035", date(2036, 1, 1), true, date(2046, 1, 1)},
+		// 1 March in UTC, which is what a certificate holds.
+		{"leap day west of UTC", time.Date(2028, 2, 29, 22, 0, 0, 0, time.FixedZone("", -5*60*60)), true,
+			time.Date(2038, 3, 1, 3, 0, 0, 0, time.UTC)},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if got, err := caExpiration(c.now, c.quantumSafe); err != nil || !got.Equal(c.want) {
@@ -148,8 +153,12 @@ func TestPKCS12UsesAES256AndSHA256(t *testing.T) {
 			if err != nil {
 				t.Fatalf("the file can't be opened: %v", err)
 			}
-			if !c.is(cert.PublicKey) || key == nil || len(cas) != 1 || !cas[0].Equal(m.caCert) {
-				t.Errorf("wrong contents: key %T, certificate key %T, %d CAs", key, cert.PublicKey, len(cas))
+			if !c.is(cert.PublicKey) || len(cas) != 1 || !cas[0].Equal(m.caCert) {
+				t.Errorf("wrong contents: certificate key %T, %d CAs", cert.PublicKey, len(cas))
+			}
+			pub := key.(crypto.Signer).Public().(interface{ Equal(crypto.PublicKey) bool })
+			if !pub.Equal(cert.PublicKey) {
+				t.Error("the private key does not belong to the certificate")
 			}
 		})
 	}
@@ -204,44 +213,64 @@ func TestKeyTypeFlagsThatConflict(t *testing.T) {
 }
 
 func TestKeyTypeFlagsAndNotes(t *testing.T) {
-	const experimental, otherCA = "ML-DSA is experimental", "signs with its own"
+	const flagNote, caNote, otherCA = "ML-DSA is experimental", "uses ML-DSA, which is experimental", "signs with its own"
+	allNotes := []string{flagNote, caNote, otherCA}
+
+	isKeyOf := map[string]func(pub any) bool{"-ecdsa": keyTypes[0].is}
+	for _, k := range keyTypes {
+		isKeyOf[k.name] = k.is
+	}
 
 	for _, c := range []struct {
-		create       string // the flag that makes the CA
-		ca           x509.PublicKeyAlgorithm
-		again        string // the flag of a second run on it
-		experimental bool
-		otherCA      bool
+		create string // the key type flag of the run that makes the CA
+		again  string // the flag of a second run on that CA
+		notes  []string
 	}{
-		{"", x509.ECDSA, "-ecdsa", false, false},
-		{"-ecdsa", x509.ECDSA, "-rsa", false, true},
-		{"-rsa", x509.RSA, "", false, false},
-		{"-rsa", x509.RSA, "-mldsa", true, true},
-		{"-mldsa", x509.MLDSA, "", true, false},
-		{"-mldsa", x509.MLDSA, "-mldsa", true, false},
+		{"default", "-ecdsa", nil},
+		{"-ecdsa", "-rsa", []string{otherCA}},
+		{"-rsa", "default", nil}, // everyone who upgrades from v0.1.0
+		{"-rsa", "-mldsa", []string{flagNote, otherCA}},
+		{"-mldsa", "default", []string{caNote}},
+		{"-mldsa", "-mldsa", []string{flagNote}},
 	} {
 		t.Run("CA "+c.create+", then "+c.again, func(t *testing.T) {
-			caRoot := t.TempDir()
-			run := func(flag string) string {
-				args := []string{"a.test"}
-				if flag != "" {
-					args = []string{flag, "a.test"}
+			caRoot, dir := t.TempDir(), t.TempDir()
+			certFile, keyFile := filepath.Join(dir, "c.pem"), filepath.Join(dir, "k.pem")
+			run := func(flag string, notes []string) {
+				args := []string{"-cert-file", certFile, "-key-file", keyFile, "a.test"}
+				if flag != "default" {
+					args = append([]string{flag}, args...)
 				}
 				out, code := runMkcert(t, caRoot, args...)
-				if code != 0 || !strings.Contains(out, "Created a new certificate") || strings.Contains(out, "Warning:") {
-					t.Errorf("%v: exit code %d, output %q", args, code, out)
+				if code != 0 || strings.Contains(out, "Warning:") {
+					t.Fatalf("%s: exit code %d, output %q", flag, code, out)
 				}
-				if got := readCert(t, filepath.Join(caRoot, rootName)).PublicKeyAlgorithm; got != c.ca {
-					t.Errorf("%v: the CA has a %v key, want %v", args, got, c.ca)
+				for _, note := range allNotes {
+					if strings.Contains(out, note) != slices.Contains(notes, note) {
+						t.Errorf("%s: note %q is wrongly there or missing: %q", flag, note, out)
+					}
 				}
-				return out
+
+				ca, leaf := readCert(t, filepath.Join(caRoot, rootName)), readCert(t, certFile)
+				if !isKeyOf[c.create](ca.PublicKey) {
+					t.Errorf("%s: the CA has a %v key", flag, ca.PublicKeyAlgorithm)
+				}
+				if !isKeyOf[flag](leaf.PublicKey) {
+					t.Errorf("%s: the certificate has a %v key", flag, leaf.PublicKeyAlgorithm)
+				}
+				if err := leaf.CheckSignatureFrom(ca); err != nil {
+					t.Errorf("%s: the CA did not sign the certificate: %v", flag, err)
+				}
+				if _, err := tls.LoadX509KeyPair(certFile, keyFile); err != nil {
+					t.Errorf("%s: the key does not fit the certificate: %v", flag, err)
+				}
 			}
-			if out := run(c.create); strings.Contains(out, otherCA) || strings.Contains(out, experimental) != (c.ca == x509.MLDSA) {
-				t.Errorf("wrong notes on a new CA: %q", out)
+			var onCreate []string
+			if c.create == "-mldsa" {
+				onCreate = []string{flagNote}
 			}
-			if out := run(c.again); strings.Contains(out, otherCA) != c.otherCA || strings.Contains(out, experimental) != c.experimental {
-				t.Errorf("wrong notes on an existing CA: %q", out)
-			}
+			run(c.create, onCreate)
+			run(c.again, c.notes)
 		})
 	}
 }
