@@ -138,7 +138,8 @@ To only install the local root CA into a subset of them, you can set the `TRUST_
 
 	-pkcs12
 	    Generate a ".p12" PKCS #12 file, also know as a ".pfx" file,
-	    containing certificate and key for legacy applications.
+	    containing certificate and key for legacy applications. It needs
+	    Windows Server 2019, Java 12 or OpenSSL 1.1.1, or later.
 
 	-csr CSR
 	    Generate a certificate based on the supplied CSR. Conflicts with
@@ -207,6 +208,9 @@ mkcert automatically generates an S/MIME certificate if one of the supplied name
 ```
 mkcert filippo@example.com
 ```
+
+To receive encrypted mail, add `-rsa`: some mail programs only encrypt to RSA
+certificates. A certificate made with `-mldsa` can only sign mail.
 
 ### Mobile devices
 

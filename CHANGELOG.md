@@ -35,11 +35,14 @@ changes; the original history is unchanged beneath them.
 - **New CAs and certificates use ECDSA P-384 keys by default**, were RSA: 3072
   bits for a CA and 2048 for a certificate. `-ecdsa` now means P-384, was P-256,
   and is the default. Browsers stop trusting public CAs with P-256 keys on 15
-  March 2027. Existing CAs and certificates are not affected.
+  March 2027. Existing CAs and certificates are not affected. Some mail programs
+  only encrypt to RSA certificates: use `-rsa` for those.
 - **A new RSA or ECDSA CA never runs past 31 December 2035**, the date NIST
   IR 8547 stops allowing those algorithms. It still lasts at most 10 years.
 - Building from source needs Go 1.27, was 1.26. CI moves to staticcheck 2026.2.2,
   the version that can read it.
+- The macOS binaries are built for macOS 13 or later, was 12, because Go 1.27
+  no longer supports older versions.
 - `-name-constraints` and `-ca-name` now warn when the CA already exists. They
   only apply when a CA is created and were silently ignored, so an
   unconstrained CA could be taken for a constrained one.

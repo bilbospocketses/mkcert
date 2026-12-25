@@ -83,7 +83,7 @@ func (m *mkcert) makeCert(hosts []string) {
 		tpl.ExtKeyUsage = append(tpl.ExtKeyUsage, x509.ExtKeyUsageServerAuth)
 	}
 	if len(tpl.EmailAddresses) > 0 {
-		tpl.ExtKeyUsage = append(tpl.ExtKeyUsage, x509.ExtKeyUsageEmailProtection)
+		addEmailUsage(tpl, pub)
 	}
 
 	// IIS (the main target of PKCS #12 files), only shows the deprecated
@@ -148,6 +148,16 @@ func leafKeyUsage(pub crypto.PublicKey) x509.KeyUsage {
 		return x509.KeyUsageKeyEncipherment | x509.KeyUsageDigitalSignature
 	}
 	return x509.KeyUsageDigitalSignature
+}
+
+// addEmailUsage lets a certificate sign mail and, where its key type can,
+// receive encrypted mail. That takes keyEncipherment with an RSA key, which
+// leafKeyUsage sets, and keyAgreement with an elliptic curve key.
+func addEmailUsage(tpl *x509.Certificate, pub crypto.PublicKey) {
+	tpl.ExtKeyUsage = append(tpl.ExtKeyUsage, x509.ExtKeyUsageEmailProtection)
+	if _, ok := pub.(*ecdsa.PublicKey); ok {
+		tpl.KeyUsage |= x509.KeyUsageKeyAgreement
+	}
 }
 
 // addSAN adds a name that normalizeName accepted to the matching SAN field.
@@ -336,7 +346,7 @@ func (m *mkcert) makeCertFromCSR() {
 		tpl.ExtKeyUsage = append(tpl.ExtKeyUsage, x509.ExtKeyUsageClientAuth)
 	}
 	if len(csr.EmailAddresses)+len(tpl.EmailAddresses) > 0 {
-		tpl.ExtKeyUsage = append(tpl.ExtKeyUsage, x509.ExtKeyUsageEmailProtection)
+		addEmailUsage(tpl, csr.PublicKey)
 	}
 
 	cert, err := x509.CreateCertificate(rand.Reader, tpl, m.caCert, csr.PublicKey, m.caKey)

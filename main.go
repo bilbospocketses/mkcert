@@ -68,7 +68,8 @@ const advancedUsage = `Advanced options:
 
 	-pkcs12
 	    Generate a ".p12" PKCS #12 file, also know as a ".pfx" file,
-	    containing certificate and key for legacy applications.
+	    containing certificate and key for legacy applications. It needs
+	    Windows Server 2019, Java 12 or OpenSSL 1.1.1, or later.
 
 	-csr CSR
 	    Generate a certificate based on the supplied CSR. Conflicts with
