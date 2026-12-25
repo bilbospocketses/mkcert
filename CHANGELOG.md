@@ -59,6 +59,8 @@ changes; the original history is unchanged beneath them.
   left out with a warning instead of becoming a malformed DNS name.
 - On Linux, `-install` also reaches the per-user stores Firefox and Chrome now
   use, `~/.config/mozilla/firefox` and `~/.local/share/pki/nssdb`.
+- `-install` and `-uninstall` find the profiles of a Firefox installed outside the
+  usual locations, such as under `/opt`. They used to skip it without a word.
 - On Arch, a missing `certutil` is reported with the command that installs it,
   not as "not available on your platform".
 - `-uninstall` on Windows no longer fails when the CA is not installed, as on

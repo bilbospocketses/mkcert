@@ -47,7 +47,8 @@ jobs:
         run: go build ./...
 
       - name: Run tests
-        run: go test -race ./...
+        # -v, so that the log names the tests that ran on each OS.
+        run: go test -race -v ./...
 
       # Added once the last unsafe.Pointer finding was fixed. Before that vet
       # exited 1 on Windows, so it could not be a gate -- and a permanently red

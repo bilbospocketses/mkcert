@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 )
 
@@ -37,23 +38,28 @@ var (
 	}
 )
 
-// xdgDir returns an XDG base directory: the variable if it is set, else the
-// default the specification gives, under HOME.
+// xdgDir returns an XDG base directory: the variable if it holds an absolute
+// path, else the default the specification gives, under HOME. The
+// specification says to ignore a relative path.
 func xdgDir(env, fallback string) string {
-	if dir := os.Getenv(env); dir != "" {
+	if dir := os.Getenv(env); filepath.IsAbs(dir) {
 		return dir
 	}
 	return filepath.Join(os.Getenv("HOME"), fallback)
 }
 
-func init() {
-	allPaths := append(append([]string{}, nssDBs...), firefoxPaths...)
-	for _, path := range allPaths {
-		if pathExists(path) {
-			hasNSS = true
-			break
-		}
+// nssAvailable reports whether there is an NSS store to manage, or a browser
+// that would create one. A Firefox installed anywhere else, such as under /opt,
+// still has its profiles where forEachNSSProfile looks.
+func nssAvailable() bool {
+	if slices.ContainsFunc(nssDBs, pathExists) || slices.ContainsFunc(firefoxPaths, pathExists) {
+		return true
 	}
+	return (&mkcert{}).forEachNSSProfile(func(string) {}) > 0
+}
+
+func init() {
+	hasNSS = nssAvailable()
 
 	switch runtime.GOOS {
 	case "darwin":
