@@ -33,8 +33,8 @@ working: only a new CA or certificate gets the new defaults.
 - **A new `.p12` file is created with mode `0600`**, was `0644`. It holds the
   private key under a password that is published in this repository.
 - **`.p12` files are encrypted with AES-256 and SHA-256**, were RC2-40 and 3DES
-  with SHA-1. OpenSSL 3 and Node.js can now open them. Windows Server 2016 and
-  Java 11 and earlier may not be able to.
+  with SHA-1. OpenSSL 3 and Node.js can now open them. Windows Server 2016,
+  Java 11, OpenSSL 1.1.0 and anything older may not be able to.
 
 ### Changed
 
@@ -66,9 +66,13 @@ working: only a new CA or certificate gets the new defaults.
 ### Added
 
 - `-rsa` makes a CA or certificate with a 3072-bit RSA key, for clients that
-  support nothing else.
+  support nothing else. An existing CA keeps its own key type. For an RSA CA,
+  point `CAROOT` at a new folder.
 - `-mldsa` makes a CA or certificate with an ML-DSA-87 key, a quantum-safe
   algorithm. It is experimental: Firefox does not accept these certificates.
+  Give it a `CAROOT` of its own. If there is no CA yet, `-mldsa` makes an ML-DSA
+  one, and Firefox then refuses every certificate it signs. Its `.p12` files
+  need OpenSSL 3.5 or Node.js 24, or later.
 - **American-spelling gate** in the required `build-and-test` job: the checker
   from `bilbospocketses/american-spelling`, pinned to v1.0.2 by commit SHA,
   fails a PR whose added lines or commit messages use a British spelling.
@@ -78,7 +82,7 @@ working: only a new CA or certificate gets the new defaults.
 - Certificates for ECDSA keys no longer claim `keyEncipherment` by default. It is
   an RSA-only usage that RFC 8813 forbids on them. A CSR that asks for it still
   gets it.
-- A CSR without a SAN has its Common Name used as one, but always as a DNS name.
+- A CSR without a SAN had its Common Name used as one, but always as a DNS name.
   An IP address or an email address now becomes a SAN of its own kind, and an
   empty or free-text Common Name is left out with a warning instead of becoming
   a malformed DNS name.
