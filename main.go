@@ -412,6 +412,14 @@ func (m *mkcert) checkPlatform() bool {
 		return true
 	}
 
+	// Since Go 1.27 these replace the Windows and macOS system stores, where the
+	// CA is installed. Go reads them once, the first time it loads the roots.
+	// Programs mkcert starts after this do not see them either.
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		os.Unsetenv("SSL_CERT_FILE")
+		os.Unsetenv("SSL_CERT_DIR")
+	}
+
 	_, err := m.caCert.Verify(x509.VerifyOptions{})
 	return err == nil
 }

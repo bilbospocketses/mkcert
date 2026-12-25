@@ -354,7 +354,7 @@ func TestLoadCAKeepsAnOrphanedKey(t *testing.T) {
 }
 
 // SSL_CERT_FILE names the roots on Linux. On Windows and macOS mkcert has to go
-// on asking the system store, where it installs the CA: see godebug in go.mod.
+// on asking the system store, where it installs the CA: see checkPlatform.
 func TestSSLCertFileReplacesTheSystemStoreOnlyOnUnix(t *testing.T) {
 	caRoot := t.TempDir()
 	if out, code := runMkcert(t, caRoot, "localhost"); code != 0 {
