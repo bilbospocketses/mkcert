@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"fmt"
+	"log"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -66,11 +67,11 @@ func (m *mkcert) uninstallPlatform() bool {
 	defer store.close()
 	// Do the deletion
 	deletedAny, err := store.deleteCertsWithSerial(m.caCert.SerialNumber)
-	if err == nil && !deletedAny {
-		err = fmt.Errorf("no certs found")
-	}
 	fatalIfErr(err, "delete cert")
-	return true
+	if !deletedAny {
+		log.Print("Note: the local CA was not installed in the system trust store.")
+	}
+	return deletedAny
 }
 
 type windowsRootStore windows.Handle

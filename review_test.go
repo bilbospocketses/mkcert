@@ -1,0 +1,394 @@
+// Copyright 2018 The mkcert Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+package main
+
+import (
+	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"log"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// These tests cover the findings of the 2026-12-24 review. Every one of them
+// was reproduced with the released v0.1.0 binary first.
+
+// newTestCA creates a CA in a temporary CAROOT. It never touches a trust store.
+func newTestCA(t *testing.T, m *mkcert) *mkcert {
+	t.Helper()
+	m.CAROOT = t.TempDir()
+	captureLog(t, m.loadCA)
+	return m
+}
+
+// captureLog runs f and returns what it logged.
+func captureLog(t *testing.T, f func()) string {
+	t.Helper()
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	defer log.SetOutput(os.Stderr)
+	f()
+	return buf.String()
+}
+
+func readCert(t *testing.T, path string) *x509.Certificate {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, _ := pem.Decode(data)
+	if block == nil {
+		t.Fatalf("%s holds no PEM block", path)
+	}
+	cert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cert
+}
+
+// signCSR writes a CSR built from tpl, runs it through makeCertFromCSR and
+// returns the certificate and the log output.
+func signCSR(t *testing.T, m *mkcert, tpl *x509.CertificateRequest) (*x509.Certificate, string) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.CreateCertificateRequest(rand.Reader, tpl, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	m.csrPath = filepath.Join(dir, "in.csr")
+	m.certFile = filepath.Join(dir, "out.pem")
+	block := &pem.Block{Type: "CERTIFICATE REQUEST", Bytes: der}
+	if err := os.WriteFile(m.csrPath, pem.EncodeToMemory(block), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out := captureLog(t, m.makeCertFromCSR)
+	return readCert(t, m.certFile), out
+}
+
+// keyEncipherment describes RSA key transport. An ECDSA key cannot do it, and
+// RFC 8813 forbids the bit on an EC certificate.
+func TestLeafKeyUsageMatchesTheKeyType(t *testing.T) {
+	const signOnly = x509.KeyUsageDigitalSignature
+	const signAndEncipher = x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment
+
+	for _, c := range []struct {
+		name  string
+		ecdsa bool
+		want  x509.KeyUsage
+	}{{"RSA", false, signAndEncipher}, {"ECDSA", true, signOnly}} {
+		t.Run(c.name, func(t *testing.T) {
+			m := newTestCA(t, &mkcert{ecdsa: c.ecdsa})
+			m.certFile = filepath.Join(t.TempDir(), "c.pem")
+			m.keyFile = filepath.Join(t.TempDir(), "k.pem")
+			captureLog(t, func() { m.makeCert([]string{"localhost"}) })
+			if got := readCert(t, m.certFile).KeyUsage; got != c.want {
+				t.Errorf("key usage = %b, want %b", got, c.want)
+			}
+		})
+	}
+
+	t.Run("ECDSA CSR", func(t *testing.T) {
+		m := newTestCA(t, &mkcert{})
+		cert, _ := signCSR(t, m, &x509.CertificateRequest{DNSNames: []string{"localhost"}})
+		if cert.KeyUsage != signOnly {
+			t.Errorf("key usage = %b, want %b", cert.KeyUsage, signOnly)
+		}
+	})
+}
+
+// The .p12 holds the private key under a published password, so its file mode
+// is the only thing protecting it.
+func TestPKCS12FileIsNotWorldReadable(t *testing.T) {
+	m := newTestCA(t, &mkcert{pkcs12: true})
+	m.p12File = filepath.Join(t.TempDir(), "c.p12")
+	captureLog(t, func() { m.makeCert([]string{"localhost"}) })
+	info, err := os.Stat(m.p12File)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Size() == 0 {
+		t.Error("the .p12 file is empty")
+	}
+	// Windows has no Unix modes: Go reports 0666 for any writable file.
+	want := os.FileMode(0600)
+	if runtime.GOOS == "windows" {
+		want = 0666
+	}
+	if got := info.Mode().Perm(); got != want {
+		t.Errorf("mode = %o, want %o", got, want)
+	}
+}
+
+// A CSR with no SAN has its Common Name moved into one. The name was always
+// written as a DNS name, so an IP address became a SAN no client matches and an
+// empty or free-text name became a malformed one.
+func TestCSRCommonNameFallback(t *testing.T) {
+	m := newTestCA(t, &mkcert{})
+
+	t.Run("hostname", func(t *testing.T) {
+		cert, _ := signCSR(t, m, &x509.CertificateRequest{Subject: pkix.Name{CommonName: "app.test"}})
+		if len(cert.DNSNames) != 1 || cert.DNSNames[0] != "app.test" {
+			t.Errorf("DNS names = %q, want app.test", cert.DNSNames)
+		}
+	})
+	t.Run("IP address", func(t *testing.T) {
+		cert, _ := signCSR(t, m, &x509.CertificateRequest{Subject: pkix.Name{CommonName: "192.168.1.5"}})
+		if len(cert.DNSNames) != 0 || len(cert.IPAddresses) != 1 || !cert.IPAddresses[0].Equal(net.ParseIP("192.168.1.5")) {
+			t.Errorf("DNS names = %q, IPs = %v, want only the IP", cert.DNSNames, cert.IPAddresses)
+		}
+	})
+	for name, tpl := range map[string]*x509.CertificateRequest{
+		"email address":     {Subject: pkix.Name{CommonName: "jane@example.test"}},
+		"requested address": {EmailAddresses: []string{"jane@example.test"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cert, _ := signCSR(t, m, tpl)
+			if len(cert.DNSNames) != 0 || !slices.Equal(cert.EmailAddresses, []string{"jane@example.test"}) {
+				t.Errorf("DNS names = %q, emails = %q, want only the email", cert.DNSNames, cert.EmailAddresses)
+			}
+			if !slices.Contains(cert.ExtKeyUsage, x509.ExtKeyUsageEmailProtection) {
+				t.Errorf("extended key usage = %v, which does not allow email", cert.ExtKeyUsage)
+			}
+		})
+	}
+	for _, cn := range []string{"", "Jane Doe"} {
+		t.Run("not a name: "+cn, func(t *testing.T) {
+			cert, out := signCSR(t, m, &x509.CertificateRequest{Subject: pkix.Name{Organization: []string{"x"}, CommonName: cn}})
+			if len(cert.DNSNames) != 0 {
+				t.Errorf("DNS names = %q, want none", cert.DNSNames)
+			}
+			if !strings.Contains(out, "Warning: ") {
+				t.Errorf("no warning about a certificate without names: %q", out)
+			}
+		})
+	}
+	t.Run("a requested SAN wins", func(t *testing.T) {
+		cert, _ := signCSR(t, m, &x509.CertificateRequest{
+			Subject: pkix.Name{CommonName: "ignored.test"}, DNSNames: []string{"asked.test"}})
+		if len(cert.DNSNames) != 1 || cert.DNSNames[0] != "asked.test" {
+			t.Errorf("DNS names = %q, want asked.test", cert.DNSNames)
+		}
+	})
+}
+
+// -name-constraints only applies when the CA is created. Asking for it on an
+// existing CA used to succeed silently, so an unconstrained CA looked limited.
+func TestCAFlagsOnAnExistingCAWarn(t *testing.T) {
+	m := newTestCA(t, &mkcert{})
+
+	quiet := &mkcert{CAROOT: m.CAROOT}
+	if out := captureLog(t, quiet.loadCA); out != "" {
+		t.Errorf("loading a CA with no CA flags logged %q", out)
+	}
+	for name, again := range map[string]*mkcert{
+		"-name-constraints": {CAROOT: m.CAROOT, nameConstraints: "example.test,10.0.0.0/8"},
+		"-ca-name":          {CAROOT: m.CAROOT, caName: "x"},
+	} {
+		if out := captureLog(t, again.loadCA); !strings.Contains(out, "Warning: ") || !strings.Contains(out, name) {
+			t.Errorf("%s on an existing CA gave no warning naming it: %q", name, out)
+		}
+	}
+}
+
+// ws-scrcpy-web runs mkcert this way and treats a line starting "Warning:" as
+// a failure, so a fresh CA with both constraint types must print none.
+func TestFreshConstrainedCAPrintsNoWarning(t *testing.T) {
+	m := &mkcert{CAROOT: t.TempDir(), caName: "ws-scrcpy-web local CA", nameConstraints: "192.168.1.5,192.168.1.5/32"}
+	m.certFile = filepath.Join(t.TempDir(), "c.pem")
+	m.keyFile = filepath.Join(t.TempDir(), "k.pem")
+	out := captureLog(t, func() {
+		m.loadCA()
+		m.makeCert([]string{"192.168.1.5"})
+	})
+	if strings.Contains(out, "Warning:") {
+		t.Errorf("unexpected warning: %q", out)
+	}
+	pool := x509.NewCertPool()
+	pool.AddCert(m.caCert)
+	leaf := readCert(t, m.certFile)
+	if _, err := leaf.Verify(x509.VerifyOptions{Roots: pool, DNSName: "192.168.1.5"}); err != nil {
+		t.Errorf("the certificate does not verify: %v", err)
+	}
+}
+
+func TestLeafExpirationStopsAtTheCA(t *testing.T) {
+	now := time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)
+	ca := &x509.Certificate{NotAfter: now.AddDate(1, 0, 0)}
+
+	got, capped, err := leafExpiration(now, 30, ca)
+	if err != nil || capped || !got.Equal(now.AddDate(0, 0, 30)) {
+		t.Errorf("30 days: got %v capped=%v err=%v", got, capped, err)
+	}
+	got, capped, err = leafExpiration(now, 0, ca)
+	if err != nil || !capped || !got.Equal(ca.NotAfter) {
+		t.Errorf("default validity past the CA: got %v capped=%v err=%v", got, capped, err)
+	}
+	if _, _, err = leafExpiration(ca.NotAfter.Add(time.Second), 30, ca); err == nil {
+		t.Error("an expired CA was accepted")
+	}
+}
+
+// An orphaned key means the CA certificate was lost. Generating a new CA would
+// overwrite that key where the user may write it, and fail obscurely elsewhere.
+func TestOrphanedCAKeyIsReported(t *testing.T) {
+	dir := t.TempDir()
+	if err := checkNoOrphanedKey(dir); err != nil {
+		t.Errorf("an empty CAROOT was refused: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, rootKeyName), []byte("key"), 0400); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkNoOrphanedKey(dir); err == nil {
+		t.Error("a CA key without its certificate was not reported")
+	}
+}
+
+func TestSubjectKeyIDIsTruncatedSHA256(t *testing.T) {
+	m := newTestCA(t, &mkcert{})
+	pub := x509.MarshalPKCS1PublicKey(m.caCert.PublicKey.(*rsa.PublicKey))
+	want := sha256.Sum256(pub)
+	if !bytes.Equal(m.caCert.SubjectKeyId, want[:20]) {
+		t.Errorf("subject key id = %x, want %x", m.caCert.SubjectKeyId, want[:20])
+	}
+}
+
+func TestTrustStoresListMayHaveSpaces(t *testing.T) {
+	t.Setenv("TRUST_STORES", "system, nss")
+	if !storeEnabled("system") || !storeEnabled("nss") || storeEnabled("java") {
+		t.Error(`TRUST_STORES="system, nss" did not enable exactly system and nss`)
+	}
+}
+
+// runMkcert starts this test binary again with mainEnv set, and TestMain then
+// becomes mkcert instead of running tests.
+const mainEnv = "MKCERT_TEST_RUN_MAIN"
+
+func TestMain(m *testing.M) {
+	if os.Getenv(mainEnv) != "" {
+		main()
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+// runMkcert runs mkcert's main with args in its own process, since main exits
+// on an error. It works in a temporary directory and touches no trust store.
+func runMkcert(t *testing.T, caRoot string, args ...string) (output string, exitCode int) {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], args...)
+	cmd.Dir = t.TempDir()
+	cmd.Env = append(os.Environ(), mainEnv+"=1", "TRUST_STORES=none", "CAROOT="+caRoot)
+	out, err := cmd.CombinedOutput()
+	if cmd.ProcessState == nil {
+		t.Fatalf("mkcert did not start: %v", err)
+	}
+	return string(out), cmd.ProcessState.ExitCode()
+}
+
+// -csr makes no key and no .p12 file, so a path for one was silently ignored.
+func TestCSRRefusesKeyAndP12Paths(t *testing.T) {
+	for _, name := range []string{"-key-file", "-p12-file"} {
+		caRoot := t.TempDir()
+		out, code := runMkcert(t, caRoot, "-csr", "in.csr", name, "out")
+		if code != 1 || !strings.Contains(out, "can only combine -csr with") {
+			t.Errorf("%s: exit code %d, output %q", name, code, out)
+		}
+		if pathExists(filepath.Join(caRoot, rootName)) {
+			t.Errorf("%s: a CA was created anyway", name)
+		}
+	}
+}
+
+func TestLoadCAKeepsAnOrphanedKey(t *testing.T) {
+	caRoot := t.TempDir()
+	keyPath := filepath.Join(caRoot, rootKeyName)
+	if err := os.WriteFile(keyPath, []byte("sentinel"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out, code := runMkcert(t, caRoot, "localhost")
+	if code != 1 || !strings.Contains(out, "restore the certificate") {
+		t.Errorf("exit code %d, output %q", code, out)
+	}
+	if key, err := os.ReadFile(keyPath); err != nil || string(key) != "sentinel" {
+		t.Errorf("the key was changed: %q, %v", key, err)
+	}
+}
+
+// Both ways of issuing a certificate have to apply the cap.
+func TestIssuedCertificatesStopAtTheCA(t *testing.T) {
+	m := newTestCA(t, &mkcert{days: 5000}) // the CA lasts ten years
+	m.certFile = filepath.Join(t.TempDir(), "c.pem")
+	m.keyFile = filepath.Join(t.TempDir(), "k.pem")
+	captureLog(t, func() { m.makeCert([]string{"localhost"}) })
+	if got := readCert(t, m.certFile).NotAfter; !got.Equal(m.caCert.NotAfter) {
+		t.Errorf("the certificate ends on %v, the CA on %v", got, m.caCert.NotAfter)
+	}
+	cert, _ := signCSR(t, m, &x509.CertificateRequest{DNSNames: []string{"localhost"}})
+	if !cert.NotAfter.Equal(m.caCert.NotAfter) {
+		t.Errorf("the certificate from a CSR ends on %v, the CA on %v", cert.NotAfter, m.caCert.NotAfter)
+	}
+}
+
+// A Firefox that is not in one of firefoxPaths was never noticed, so -install
+// skipped its profiles without a word. With no certutil, every path that finds
+// the profile only prints a message naming the browsers, and changes nothing.
+func TestAFirefoxProfileAloneIsNoticed(t *testing.T) {
+	dbs, paths, profiles, browsers := nssDBs, firefoxPaths, FirefoxProfiles, NSSBrowsers
+	certutil, help := hasCertutil, CertutilInstallHelp
+	defer func() {
+		nssDBs, firefoxPaths, FirefoxProfiles, NSSBrowsers = dbs, paths, profiles, browsers
+		hasCertutil, CertutilInstallHelp = certutil, help
+	}()
+
+	dir := t.TempDir()
+	nssDBs, firefoxPaths, FirefoxProfiles = nil, nil, []string{filepath.Join(dir, "*")}
+	hasCertutil, CertutilInstallHelp = false, "get certutil"
+	NSSBrowsers = "the browsers under test" // "Firefox" alone is also in the temporary paths
+	t.Setenv("TRUST_STORES", "nss")
+	t.Setenv("CAROOT", t.TempDir())
+	out := t.TempDir()
+	m := &mkcert{certFile: filepath.Join(out, "c.pem"), keyFile: filepath.Join(out, "k.pem")}
+
+	check := func(want bool) {
+		t.Helper()
+		for name, f := range map[string]func(){
+			"a plain run": func() { m.Run([]string{"a.test"}) }, "-install": m.install, "-uninstall": m.uninstall,
+		} {
+			if out := captureLog(t, f); strings.Contains(out, NSSBrowsers) != want {
+				t.Errorf("%s: noticed = %v, want %v: %q", name, !want, want, out)
+			}
+		}
+	}
+
+	profile := filepath.Join(dir, "abc.default")
+	if err := os.Mkdir(profile, 0700); err != nil {
+		t.Fatal(err)
+	}
+	check(false) // a profile without a certificate store
+	if err := os.WriteFile(filepath.Join(profile, "cert9.db"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	check(true)
+}

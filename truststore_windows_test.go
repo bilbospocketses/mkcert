@@ -224,3 +224,12 @@ func TestForEachCertStopsWhenCallbackReturnsFalse(t *testing.T) {
 		t.Errorf("callback ran %d times after returning false on the first; want 1", n)
 	}
 }
+
+// Uninstalling a CA that is not installed is not an error, as on Linux. The
+// serial is random, so nothing in the real store can match it.
+func TestUninstallPlatformToleratesAnAbsentCA(t *testing.T) {
+	m := &mkcert{caCert: &x509.Certificate{SerialNumber: randomSerialNumber()}}
+	if m.uninstallPlatform() {
+		t.Error("uninstallPlatform claimed to have removed a CA that was never installed")
+	}
+}
