@@ -355,14 +355,17 @@ func TestIssuedCertificatesStopAtTheCA(t *testing.T) {
 // skipped its profiles without a word. With no certutil, every path that finds
 // the profile only prints a message naming the browsers, and changes nothing.
 func TestAFirefoxProfileAloneIsNoticed(t *testing.T) {
-	dbs, paths, profiles, certutil, help := nssDBs, firefoxPaths, FirefoxProfiles, hasCertutil, CertutilInstallHelp
+	dbs, paths, profiles, browsers := nssDBs, firefoxPaths, FirefoxProfiles, NSSBrowsers
+	certutil, help := hasCertutil, CertutilInstallHelp
 	defer func() {
-		nssDBs, firefoxPaths, FirefoxProfiles, hasCertutil, CertutilInstallHelp = dbs, paths, profiles, certutil, help
+		nssDBs, firefoxPaths, FirefoxProfiles, NSSBrowsers = dbs, paths, profiles, browsers
+		hasCertutil, CertutilInstallHelp = certutil, help
 	}()
 
 	dir := t.TempDir()
 	nssDBs, firefoxPaths, FirefoxProfiles = nil, nil, []string{filepath.Join(dir, "*")}
 	hasCertutil, CertutilInstallHelp = false, "get certutil"
+	NSSBrowsers = "the browsers under test" // "Firefox" alone is also in the temporary paths
 	t.Setenv("TRUST_STORES", "nss")
 	t.Setenv("CAROOT", t.TempDir())
 	out := t.TempDir()
