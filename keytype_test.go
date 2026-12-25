@@ -15,7 +15,6 @@ import (
 	"crypto/x509"
 	"encoding/asn1"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -162,32 +161,6 @@ func TestPKCS12UsesAES256AndSHA256(t *testing.T) {
 			}
 		})
 	}
-}
-
-// runMkcert starts this test binary again with mainEnv set, and TestMain then
-// becomes mkcert instead of running tests.
-const mainEnv = "MKCERT_TEST_RUN_MAIN"
-
-func TestMain(m *testing.M) {
-	if os.Getenv(mainEnv) != "" {
-		main()
-		os.Exit(0)
-	}
-	os.Exit(m.Run())
-}
-
-// runMkcert runs mkcert's main with args in its own process, since main exits
-// on an error. It works in a temporary directory and touches no trust store.
-func runMkcert(t *testing.T, caRoot string, args ...string) (output string, exitCode int) {
-	t.Helper()
-	cmd := exec.Command(os.Args[0], args...)
-	cmd.Dir = t.TempDir()
-	cmd.Env = append(os.Environ(), mainEnv+"=1", "TRUST_STORES=none", "CAROOT="+caRoot)
-	out, err := cmd.CombinedOutput()
-	if cmd.ProcessState == nil {
-		t.Fatalf("mkcert did not start: %v", err)
-	}
-	return string(out), cmd.ProcessState.ExitCode()
 }
 
 func TestKeyTypeFlagsThatConflict(t *testing.T) {

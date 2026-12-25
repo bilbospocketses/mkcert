@@ -335,7 +335,7 @@ func (m *mkcert) makeCertFromCSR() {
 	if m.client {
 		tpl.ExtKeyUsage = append(tpl.ExtKeyUsage, x509.ExtKeyUsageClientAuth)
 	}
-	if len(csr.EmailAddresses) > 0 {
+	if len(csr.EmailAddresses)+len(tpl.EmailAddresses) > 0 {
 		tpl.ExtKeyUsage = append(tpl.ExtKeyUsage, x509.ExtKeyUsageEmailProtection)
 	}
 

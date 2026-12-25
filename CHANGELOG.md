@@ -66,13 +66,17 @@ changes; the original history is unchanged beneath them.
 
 ### Fixed
 
-- Certificates for ECDSA keys no longer claim `keyEncipherment`, an RSA-only
-  usage that RFC 8813 forbids on them.
+- Certificates for ECDSA keys no longer claim `keyEncipherment` by default. It is
+  an RSA-only usage that RFC 8813 forbids on them. A CSR that asks for it still
+  gets it.
 - A CSR without a SAN has its Common Name used as one, but always as a DNS name.
-  An IP address now becomes an IP SAN, and an empty or free-text Common Name is
-  left out with a warning instead of becoming a malformed DNS name.
+  An IP address or an email address now becomes a SAN of its own kind, and an
+  empty or free-text Common Name is left out with a warning instead of becoming
+  a malformed DNS name.
 - On Linux, `-install` also reaches the per-user stores Firefox and Chrome now
   use, `~/.config/mozilla/firefox` and `~/.local/share/pki/nssdb`.
+- `-install` and `-uninstall` find the profiles of a Firefox installed outside the
+  usual locations, such as under `/opt`. They used to skip it without a word.
 - On Arch, a missing `certutil` is reported with the command that installs it,
   not as "not available on your platform".
 - `-uninstall` on Windows no longer fails when the CA is not installed, as on

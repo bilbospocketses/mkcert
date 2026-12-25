@@ -17,8 +17,10 @@ import (
 	"log"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -157,6 +159,20 @@ func TestCSRCommonNameFallback(t *testing.T) {
 			t.Errorf("DNS names = %q, IPs = %v, want only the IP", cert.DNSNames, cert.IPAddresses)
 		}
 	})
+	for name, tpl := range map[string]*x509.CertificateRequest{
+		"email address":     {Subject: pkix.Name{CommonName: "jane@example.test"}},
+		"requested address": {EmailAddresses: []string{"jane@example.test"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cert, _ := signCSR(t, m, tpl)
+			if len(cert.DNSNames) != 0 || !slices.Equal(cert.EmailAddresses, []string{"jane@example.test"}) {
+				t.Errorf("DNS names = %q, emails = %q, want only the email", cert.DNSNames, cert.EmailAddresses)
+			}
+			if !slices.Contains(cert.ExtKeyUsage, x509.ExtKeyUsageEmailProtection) {
+				t.Errorf("extended key usage = %v, which does not allow email", cert.ExtKeyUsage)
+			}
+		})
+	}
 	for _, cn := range []string{"", "Jane Doe"} {
 		t.Run("not a name: "+cn, func(t *testing.T) {
 			cert, out := signCSR(t, m, &x509.CertificateRequest{Subject: pkix.Name{Organization: []string{"x"}, CommonName: cn}})
@@ -263,4 +279,113 @@ func TestTrustStoresListMayHaveSpaces(t *testing.T) {
 	if !storeEnabled("system") || !storeEnabled("nss") || storeEnabled("java") {
 		t.Error(`TRUST_STORES="system, nss" did not enable exactly system and nss`)
 	}
+}
+
+// runMkcert starts this test binary again with mainEnv set, and TestMain then
+// becomes mkcert instead of running tests.
+const mainEnv = "MKCERT_TEST_RUN_MAIN"
+
+func TestMain(m *testing.M) {
+	if os.Getenv(mainEnv) != "" {
+		main()
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+// runMkcert runs mkcert's main with args in its own process, since main exits
+// on an error. It works in a temporary directory and touches no trust store.
+func runMkcert(t *testing.T, caRoot string, args ...string) (output string, exitCode int) {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], args...)
+	cmd.Dir = t.TempDir()
+	cmd.Env = append(os.Environ(), mainEnv+"=1", "TRUST_STORES=none", "CAROOT="+caRoot)
+	out, err := cmd.CombinedOutput()
+	if cmd.ProcessState == nil {
+		t.Fatalf("mkcert did not start: %v", err)
+	}
+	return string(out), cmd.ProcessState.ExitCode()
+}
+
+// -csr makes no key and no .p12 file, so a path for one was silently ignored.
+func TestCSRRefusesKeyAndP12Paths(t *testing.T) {
+	for _, name := range []string{"-key-file", "-p12-file"} {
+		caRoot := t.TempDir()
+		out, code := runMkcert(t, caRoot, "-csr", "in.csr", name, "out")
+		if code != 1 || !strings.Contains(out, "can only combine -csr with") {
+			t.Errorf("%s: exit code %d, output %q", name, code, out)
+		}
+		if pathExists(filepath.Join(caRoot, rootName)) {
+			t.Errorf("%s: a CA was created anyway", name)
+		}
+	}
+}
+
+func TestLoadCAKeepsAnOrphanedKey(t *testing.T) {
+	caRoot := t.TempDir()
+	keyPath := filepath.Join(caRoot, rootKeyName)
+	if err := os.WriteFile(keyPath, []byte("sentinel"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out, code := runMkcert(t, caRoot, "localhost")
+	if code != 1 || !strings.Contains(out, "restore the certificate") {
+		t.Errorf("exit code %d, output %q", code, out)
+	}
+	if key, err := os.ReadFile(keyPath); err != nil || string(key) != "sentinel" {
+		t.Errorf("the key was changed: %q, %v", key, err)
+	}
+}
+
+// Both ways of issuing a certificate have to apply the cap.
+func TestIssuedCertificatesStopAtTheCA(t *testing.T) {
+	m := newTestCA(t, &mkcert{days: 5000}) // past the end of any CA
+	m.certFile = filepath.Join(t.TempDir(), "c.pem")
+	m.keyFile = filepath.Join(t.TempDir(), "k.pem")
+	captureLog(t, func() { m.makeCert([]string{"localhost"}) })
+	if got := readCert(t, m.certFile).NotAfter; !got.Equal(m.caCert.NotAfter) {
+		t.Errorf("the certificate ends on %v, the CA on %v", got, m.caCert.NotAfter)
+	}
+	cert, _ := signCSR(t, m, &x509.CertificateRequest{DNSNames: []string{"localhost"}})
+	if !cert.NotAfter.Equal(m.caCert.NotAfter) {
+		t.Errorf("the certificate from a CSR ends on %v, the CA on %v", cert.NotAfter, m.caCert.NotAfter)
+	}
+}
+
+// A Firefox that is not in one of firefoxPaths was never noticed, so -install
+// skipped its profiles without a word. With no certutil, every path that finds
+// the profile only prints a message naming the browsers, and changes nothing.
+func TestAFirefoxProfileAloneIsNoticed(t *testing.T) {
+	dbs, paths, profiles, certutil, help := nssDBs, firefoxPaths, FirefoxProfiles, hasCertutil, CertutilInstallHelp
+	defer func() {
+		nssDBs, firefoxPaths, FirefoxProfiles, hasCertutil, CertutilInstallHelp = dbs, paths, profiles, certutil, help
+	}()
+
+	dir := t.TempDir()
+	nssDBs, firefoxPaths, FirefoxProfiles = nil, nil, []string{filepath.Join(dir, "*")}
+	hasCertutil, CertutilInstallHelp = false, "get certutil"
+	t.Setenv("TRUST_STORES", "nss")
+	t.Setenv("CAROOT", t.TempDir())
+	out := t.TempDir()
+	m := &mkcert{certFile: filepath.Join(out, "c.pem"), keyFile: filepath.Join(out, "k.pem")}
+
+	check := func(want bool) {
+		t.Helper()
+		for name, f := range map[string]func(){
+			"a plain run": func() { m.Run([]string{"a.test"}) }, "-install": m.install, "-uninstall": m.uninstall,
+		} {
+			if out := captureLog(t, f); strings.Contains(out, NSSBrowsers) != want {
+				t.Errorf("%s: noticed = %v, want %v: %q", name, !want, want, out)
+			}
+		}
+	}
+
+	profile := filepath.Join(dir, "abc.default")
+	if err := os.Mkdir(profile, 0700); err != nil {
+		t.Fatal(err)
+	}
+	check(false) // a profile without a certificate store
+	if err := os.WriteFile(filepath.Join(profile, "cert9.db"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	check(true)
 }
