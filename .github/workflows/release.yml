@@ -52,7 +52,11 @@ jobs:
           CGO_ENABLED: "0"
         run: |
           set -euo pipefail
-          mkdir -p dist
+          # Outside the checkout. A new folder inside it makes the tree differ
+          # from the tag, and Go then marks the binary vcs.modified=true, as in
+          # six of v0.1.0's and of v0.2.0's seven.
+          dist="$RUNNER_TEMP/dist"
+          mkdir -p "$dist"
           build() {
             # Split deliberately: referencing $goos inside the same `local`
             # that declares it trips `set -u` with "goos: unbound variable".
@@ -61,7 +65,7 @@ jobs:
             local suffix="$goos-$goarch"
             if [[ "$goos" == "windows" ]]; then ext=".exe"; fi
             if [[ -n "$goarm" ]]; then suffix="$goos-${goarch}v$goarm"; fi
-            local out="dist/mkcert-$TAG-$suffix$ext"
+            local out="$dist/mkcert-$TAG-$suffix$ext"
             echo "  $out"
             # `env` rather than a bare assignment prefix. A prefix must be
             # literal at parse time, so `${goarm:+GOARM=$goarm} go build` makes
@@ -79,7 +83,23 @@ jobs:
           build darwin  arm64
           build windows amd64
           build windows arm64
-          ls -l dist
+          ls -l "$dist"
+
+      - name: Check that every binary is built from the tagged commit, unmodified
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/dist"
+          for f in mkcert-*; do
+            info=$(go version -m "$f")
+            for want in "vcs.revision=$GITHUB_SHA" "vcs.modified=false"; do
+              if ! grep -qF "$want" <<< "$info"; then
+                echo "::error::$f: Go's build info does not say $want"
+                grep -F vcs. <<< "$info" || true
+                exit 1
+              fi
+            done
+            echo "$f: $GITHUB_SHA, unmodified"
+          done
 
       # A consumer fetching these at runtime needs something to verify against.
       # ws-scrcpy-web vendors this binary to dependencies/mkcert/<version>/ on
@@ -89,7 +109,7 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
-          cd dist
+          cd "$RUNNER_TEMP/dist"
           # Both lines matter, and only one of them is obvious.
           # The rm handles a RE-RUN: a previous attempt leaves its
           # SHA256SUMS.txt in dist, and `mkcert-*` would then hash the
@@ -122,10 +142,10 @@ jobs:
         if: ${{ !github.event.repository.private }}
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: dist/mkcert-*
+          subject-path: ${{ runner.temp }}/dist/mkcert-*
 
       - name: Upload release assets
         env:
           TAG: ${{ github.event.release.tag_name }}
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+        run: gh release upload "$TAG" "$RUNNER_TEMP"/dist/* --clobber --repo "$GITHUB_REPOSITORY"

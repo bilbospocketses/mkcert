@@ -18,6 +18,13 @@ changes; the original history is unchanged beneath them.
 
 ## [Unreleased]
 
+### Fixed
+
+- Every release binary's build info now says it was built from an unmodified
+  tag (`vcs.modified=false`). In `v0.1.0` and `v0.2.0` six of the seven say
+  `true`, because the release workflow built into a folder inside the checkout.
+  The workflow now stops if a binary says it was modified.
+
 ## [0.2.0] - 2026-12-25
 
 New keys are ECDSA P-384 instead of RSA, `.p12` files use current encryption,
