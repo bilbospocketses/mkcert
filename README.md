@@ -172,6 +172,8 @@ To only install the local root CA into a subset of them, you can set the `TRUST_
 
 > **Note:** You _must_ place these options before the domain names list.
 
+Importing a `.p12` file into Keychain was tried on macOS 26.
+
 #### Example
 
 ```
