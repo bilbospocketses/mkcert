@@ -127,12 +127,12 @@ func TestCSRExtensionsDropsBasicConstraints(t *testing.T) {
 }
 
 // A CSR that requests nothing dangerous must come through untouched, or the
-// -csr flag stops honouring legitimate requested SANs and EKUs.
+// -csr flag stops honoring legitimate requested SANs and EKUs.
 func TestCSRExtensionsPreservesEverythingElse(t *testing.T) {
 	in := []pkix.Extension{
-		{Id: asn1.ObjectIdentifier{2, 5, 29, 17}},             // subjectAltName
-		{Id: asn1.ObjectIdentifier{2, 5, 29, 15}},             // keyUsage
-		{Id: asn1.ObjectIdentifier{2, 5, 29, 37}},             // extKeyUsage
+		{Id: asn1.ObjectIdentifier{2, 5, 29, 17}},              // subjectAltName
+		{Id: asn1.ObjectIdentifier{2, 5, 29, 15}},              // keyUsage
+		{Id: asn1.ObjectIdentifier{2, 5, 29, 37}},              // extKeyUsage
 		{Id: asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 1, 1}}, // authorityInfoAccess
 	}
 	got := safeCSRExtensions(in)
