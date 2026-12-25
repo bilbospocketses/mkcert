@@ -6,7 +6,7 @@
 > It is not affiliated with the original project and does not track it; that project
 > has been dormant since 2024-08 and its last release, v1.4.4, is from 2022.
 > This one carries a security review, current dependencies, a test suite, and
-> `-days`, `-name-constraints` and `-ca-name`. Releases are numbered from v0.1.0 and
+> `-days`, `-name-constraints`, `-ca-name`, `-rsa` and `-mldsa`. Releases are numbered from v0.1.0 and
 > each ships checksums and a build-provenance attestation. **Package managers (Homebrew, MacPorts, Chocolatey,
 > Scoop, Arch) install the original v1.4.4, not this** -- see [Installation](#installation).
 
@@ -67,7 +67,7 @@ If you're running into permission problems try running `mkcert` as an Administra
 
 ### Build from source
 
-Requires Go 1.26 or later.
+Requires Go 1.27 or later.
 
 ```
 go install github.com/bilbospocketses/mkcert@latest
@@ -124,12 +124,22 @@ To only install the local root CA into a subset of them, you can set the `TRUST_
 	-client
 	    Generate a certificate for client authentication.
 
+	-rsa
+	    Use 3072-bit RSA keys instead of ECDSA P-384 ones, for old clients
+	    that only support RSA. Also sets the key type of a CA being CREATED.
+
+	-mldsa
+	    Use ML-DSA-87 keys, a quantum-safe algorithm. EXPERIMENTAL: Firefox
+	    and other software without ML-DSA support refuse the certificates.
+	    Also sets the key type of a CA being CREATED.
+
 	-ecdsa
-	    Generate a certificate with an ECDSA key.
+	    Use ECDSA P-384 keys. This is the default.
 
 	-pkcs12
 	    Generate a ".p12" PKCS #12 file, also know as a ".pfx" file,
-	    containing certificate and key for legacy applications.
+	    containing certificate and key for legacy applications. It needs
+	    Windows Server 2019, Java 12 or OpenSSL 1.1.1, or later.
 
 	-csr CSR
 	    Generate a certificate based on the supplied CSR. Conflicts with
@@ -162,11 +172,36 @@ To only install the local root CA into a subset of them, you can set the `TRUST_
 
 > **Note:** You _must_ place these options before the domain names list.
 
+Importing a `.p12` file into Keychain was tried on macOS 26.
+
 #### Example
 
 ```
 mkcert -key-file key.pem -cert-file cert.pem example.com *.example.com
 ```
+
+### Key types and quantum computers
+
+New CAs and certificates use ECDSA P-384 keys. An existing CA keeps its own key
+and goes on signing with it, whatever type a new certificate has. mkcert does not
+make P-256 keys: browsers stop trusting public CAs that use them in March 2027.
+
+[NIST IR 8547](https://csrc.nist.gov/pubs/ir/8547/final) deprecates RSA and ECDSA
+after 2030 and disallows them after 2035, because a large quantum computer could
+forge their signatures. A new RSA or ECDSA CA therefore lasts 10 years, but never
+past 31 December 2035.
+
+`-mldsa` makes certificates with ML-DSA-87, the quantum-safe replacement. It is
+experimental. In December 2026 Chrome 159 and Node.js 24 accepted such
+certificates and Firefox 162 did not. Give it a CA of its own, so that your
+everyday one keeps working in every browser:
+
+```
+CAROOT="$HOME/mkcert-mldsa" mkcert -mldsa example.test
+```
+
+`-install` stops at the first trust store that refuses the CA. Set `TRUST_STORES`
+to choose the [stores](#supported-root-stores) it uses.
 
 ### S/MIME
 
@@ -175,6 +210,9 @@ mkcert automatically generates an S/MIME certificate if one of the supplied name
 ```
 mkcert filippo@example.com
 ```
+
+To receive encrypted mail, add `-rsa`: some mail programs only encrypt to RSA
+certificates. A certificate made with `-mldsa` can only sign mail.
 
 ### Mobile devices
 

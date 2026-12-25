@@ -92,17 +92,27 @@ func signCSR(t *testing.T, m *mkcert, tpl *x509.CertificateRequest) (*x509.Certi
 func TestLeafKeyUsageMatchesTheKeyType(t *testing.T) {
 	const signOnly = x509.KeyUsageDigitalSignature
 	const signAndEncipher = x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment
+	// What an elliptic curve key needs to receive encrypted mail.
+	const signAndAgree = x509.KeyUsageDigitalSignature | x509.KeyUsageKeyAgreement
 
 	for _, c := range []struct {
-		name  string
-		ecdsa bool
-		want  x509.KeyUsage
-	}{{"RSA", false, signAndEncipher}, {"ECDSA", true, signOnly}} {
+		name string
+		m    *mkcert
+		host string
+		want x509.KeyUsage
+	}{
+		{"RSA", &mkcert{rsa: true}, "localhost", signAndEncipher},
+		{"ECDSA", &mkcert{}, "localhost", signOnly},
+		{"ML-DSA", &mkcert{mldsa: true}, "localhost", signOnly},
+		{"RSA email", &mkcert{rsa: true}, "jane@example.test", signAndEncipher},
+		{"ECDSA email", &mkcert{}, "jane@example.test", signAndAgree},
+		{"ML-DSA email", &mkcert{mldsa: true}, "jane@example.test", signOnly},
+	} {
 		t.Run(c.name, func(t *testing.T) {
-			m := newTestCA(t, &mkcert{ecdsa: c.ecdsa})
+			m := newTestCA(t, c.m)
 			m.certFile = filepath.Join(t.TempDir(), "c.pem")
 			m.keyFile = filepath.Join(t.TempDir(), "k.pem")
-			captureLog(t, func() { m.makeCert([]string{"localhost"}) })
+			captureLog(t, func() { m.makeCert([]string{c.host}) })
 			if got := readCert(t, m.certFile).KeyUsage; got != c.want {
 				t.Errorf("key usage = %b, want %b", got, c.want)
 			}
@@ -114,6 +124,13 @@ func TestLeafKeyUsageMatchesTheKeyType(t *testing.T) {
 		cert, _ := signCSR(t, m, &x509.CertificateRequest{DNSNames: []string{"localhost"}})
 		if cert.KeyUsage != signOnly {
 			t.Errorf("key usage = %b, want %b", cert.KeyUsage, signOnly)
+		}
+	})
+	t.Run("ECDSA CSR email", func(t *testing.T) {
+		m := newTestCA(t, &mkcert{})
+		cert, _ := signCSR(t, m, &x509.CertificateRequest{EmailAddresses: []string{"jane@example.test"}})
+		if cert.KeyUsage != signAndAgree {
+			t.Errorf("key usage = %b, want %b", cert.KeyUsage, signAndAgree)
 		}
 	})
 }
@@ -266,7 +283,7 @@ func TestOrphanedCAKeyIsReported(t *testing.T) {
 }
 
 func TestSubjectKeyIDIsTruncatedSHA256(t *testing.T) {
-	m := newTestCA(t, &mkcert{})
+	m := newTestCA(t, &mkcert{rsa: true})
 	pub := x509.MarshalPKCS1PublicKey(m.caCert.PublicKey.(*rsa.PublicKey))
 	want := sha256.Sum256(pub)
 	if !bytes.Equal(m.caCert.SubjectKeyId, want[:20]) {
@@ -336,9 +353,30 @@ func TestLoadCAKeepsAnOrphanedKey(t *testing.T) {
 	}
 }
 
+// SSL_CERT_FILE names the roots on Linux. On Windows and macOS mkcert has to go
+// on asking the system store, where it installs the CA: see checkPlatform.
+func TestSSLCertFileReplacesTheSystemStoreOnlyOnUnix(t *testing.T) {
+	caRoot := t.TempDir()
+	if out, code := runMkcert(t, caRoot, "localhost"); code != 0 {
+		t.Fatalf("exit code %d, output %q", code, out)
+	}
+	cmd := exec.Command(os.Args[0], "localhost") // a plain run only reads the store
+	cmd.Dir = t.TempDir()
+	cmd.Env = append(os.Environ(), mainEnv+"=1", "TRUST_STORES=system", "CAROOT="+caRoot,
+		"SSL_CERT_FILE="+filepath.Join(caRoot, rootName))
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	want := runtime.GOOS == "windows" || runtime.GOOS == "darwin"
+	if got := strings.Contains(string(out), "not installed in the system trust store"); got != want {
+		t.Errorf("reported as not installed = %v, want %v: %s", got, want, out)
+	}
+}
+
 // Both ways of issuing a certificate have to apply the cap.
 func TestIssuedCertificatesStopAtTheCA(t *testing.T) {
-	m := newTestCA(t, &mkcert{days: 5000}) // the CA lasts ten years
+	m := newTestCA(t, &mkcert{days: 5000}) // past the end of any CA
 	m.certFile = filepath.Join(t.TempDir(), "c.pem")
 	m.keyFile = filepath.Join(t.TempDir(), "k.pem")
 	captureLog(t, func() { m.makeCert([]string{"localhost"}) })

@@ -54,12 +54,22 @@ const advancedUsage = `Advanced options:
 	-client
 	    Generate a certificate for client authentication.
 
+	-rsa
+	    Use 3072-bit RSA keys instead of ECDSA P-384 ones, for old clients
+	    that only support RSA. Also sets the key type of a CA being CREATED.
+
+	-mldsa
+	    Use ML-DSA-87 keys, a quantum-safe algorithm. EXPERIMENTAL: Firefox
+	    and other software without ML-DSA support refuse the certificates.
+	    Also sets the key type of a CA being CREATED.
+
 	-ecdsa
-	    Generate a certificate with an ECDSA key.
+	    Use ECDSA P-384 keys. This is the default.
 
 	-pkcs12
 	    Generate a ".p12" PKCS #12 file, also know as a ".pfx" file,
-	    containing certificate and key for legacy applications.
+	    containing certificate and key for legacy applications. It needs
+	    Windows Server 2019, Java 12 or OpenSSL 1.1.1, or later.
 
 	-csr CSR
 	    Generate a certificate based on the supplied CSR. Conflicts with
@@ -116,6 +126,8 @@ func main() {
 		uninstallFlag = flag.Bool("uninstall", false, "")
 		pkcs12Flag    = flag.Bool("pkcs12", false, "")
 		ecdsaFlag     = flag.Bool("ecdsa", false, "")
+		rsaFlag       = flag.Bool("rsa", false, "")
+		mldsaFlag     = flag.Bool("mldsa", false, "")
 		clientFlag    = flag.Bool("client", false, "")
 		helpFlag      = flag.Bool("help", false, "")
 		carootFlag    = flag.Bool("CAROOT", false, "")
@@ -161,7 +173,10 @@ func main() {
 	if *installFlag && *uninstallFlag {
 		log.Fatalln("ERROR: you can't set -install and -uninstall at the same time")
 	}
-	if *csrFlag != "" && (*pkcs12Flag || *ecdsaFlag || *clientFlag || *keyFileFlag != "" || *p12FileFlag != "") {
+	if *ecdsaFlag && *rsaFlag || *ecdsaFlag && *mldsaFlag || *rsaFlag && *mldsaFlag {
+		log.Fatalln("ERROR: you can only set one of -ecdsa, -rsa and -mldsa")
+	}
+	if *csrFlag != "" && (*pkcs12Flag || *ecdsaFlag || *rsaFlag || *mldsaFlag || *clientFlag || *keyFileFlag != "" || *p12FileFlag != "") {
 		log.Fatalln("ERROR: can only combine -csr with -install, -cert-file, -days, -name-constraints and -ca-name")
 	}
 	if *csrFlag != "" && flag.NArg() != 0 {
@@ -181,7 +196,7 @@ func main() {
 	}
 	(&mkcert{
 		installMode: *installFlag, uninstallMode: *uninstallFlag, csrPath: *csrFlag,
-		pkcs12: *pkcs12Flag, ecdsa: *ecdsaFlag, client: *clientFlag,
+		pkcs12: *pkcs12Flag, rsa: *rsaFlag, mldsa: *mldsaFlag, client: *clientFlag,
 		certFile: *certFileFlag, keyFile: *keyFileFlag, p12File: *p12FileFlag,
 		days: *daysFlag, nameConstraints: *nameConstraintsFlag, caName: *caNameFlag,
 	}).Run(flag.Args())
@@ -192,7 +207,8 @@ const rootKeyName = "rootCA-key.pem"
 
 type mkcert struct {
 	installMode, uninstallMode bool
-	pkcs12, ecdsa, client      bool
+	pkcs12, client             bool
+	rsa, mldsa                 bool // neither means ECDSA P-384
 	keyFile, certFile, p12File string
 	csrPath                    string
 
@@ -219,6 +235,9 @@ func (m *mkcert) Run(args []string) {
 	}
 	fatalIfErr(os.MkdirAll(m.CAROOT, 0755), "failed to create the CAROOT")
 	m.loadCA()
+	if !m.uninstallMode {
+		m.noteKeyType()
+	}
 
 	if m.installMode {
 		m.install()
@@ -391,6 +410,14 @@ func (m *mkcert) uninstall() {
 func (m *mkcert) checkPlatform() bool {
 	if m.ignoreCheckFailure {
 		return true
+	}
+
+	// Since Go 1.27 these replace the Windows and macOS system stores, where the
+	// CA is installed. Go reads them once, the first time it loads the roots.
+	// Programs mkcert starts after this do not see them either.
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		os.Unsetenv("SSL_CERT_FILE")
+		os.Unsetenv("SSL_CERT_DIR")
 	}
 
 	_, err := m.caCert.Verify(x509.VerifyOptions{})
