@@ -18,6 +18,11 @@ changes; the original history is unchanged beneath them.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-25
+
+Only the way the release files are built changes. `mkcert` itself is the same as
+in `0.2.0`, so there is no need to update from it.
+
 ### Fixed
 
 - Every release binary's build info now says it was built from an unmodified
