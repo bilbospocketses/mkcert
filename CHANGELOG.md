@@ -18,6 +18,12 @@ changes; the original history is unchanged beneath them.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-25
+
+New keys are ECDSA P-384 instead of RSA, `.p12` files use current encryption,
+and the binaries are built with a patched Go. Existing CAs and certificates keep
+working: only a new CA or certificate gets the new defaults.
+
 ### Security
 
 - **Release binaries are built with a patched Go.** `v0.1.0` was built with Go
