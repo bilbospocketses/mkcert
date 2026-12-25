@@ -52,11 +52,13 @@ jobs:
           CGO_ENABLED: "0"
         run: |
           set -euo pipefail
-          # Outside the checkout. A new folder inside it makes the tree differ
+          # Outside the checkout. A new file inside it makes the tree differ
           # from the tag, and Go then marks the binary vcs.modified=true, as in
           # six of v0.1.0's and of v0.2.0's seven.
-          dist="$RUNNER_TEMP/dist"
-          mkdir -p "$dist"
+          # Emptied first: every later step takes all files it finds here.
+          dist="${RUNNER_TEMP:?}/dist"
+          rm -rf "$dist"
+          mkdir "$dist"
           build() {
             # Split deliberately: referencing $goos inside the same `local`
             # that declares it trips `set -u` with "goos: unbound variable".
@@ -92,7 +94,8 @@ jobs:
           for f in mkcert-*; do
             info=$(go version -m "$f")
             for want in "vcs.revision=$GITHUB_SHA" "vcs.modified=false"; do
-              if ! grep -qF "$want" <<< "$info"; then
+              # The whole line, so an empty or shortened GITHUB_SHA fails too.
+              if ! grep -qxF $'\tbuild\t'"$want" <<< "$info"; then
                 echo "::error::$f: Go's build info does not say $want"
                 grep -F vcs. <<< "$info" || true
                 exit 1
@@ -110,13 +113,9 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/dist"
-          # Both lines matter, and only one of them is obvious.
-          # The rm handles a RE-RUN: a previous attempt leaves its
-          # SHA256SUMS.txt in dist, and `mkcert-*` would then hash the
-          # checksum file into itself. The write-then-move handles the same
-          # run: redirecting straight into a file the glob also matches is
-          # order-dependent, and not worth depending on.
-          rm -f mkcert-*-SHA256SUMS.txt
+          # Written elsewhere and then moved: redirecting straight into a file
+          # the glob also matches is order-dependent, and not worth depending
+          # on.
           sha256sum mkcert-* > ../SHA256SUMS.tmp
           mv ../SHA256SUMS.tmp "mkcert-$TAG-SHA256SUMS.txt"
           cat "mkcert-$TAG-SHA256SUMS.txt"
