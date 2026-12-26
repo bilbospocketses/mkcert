@@ -18,6 +18,13 @@ changes; the original history is unchanged beneath them.
 
 ## [Unreleased]
 
+### Fixed
+
+- `-install` on Windows no longer says that Firefox support is not available.
+  Firefox 120 and later trusts the CAs that were added to the Windows store,
+  which is where `-install` puts this one. With `TRUST_STORES=nss` it now says
+  that Firefox needs `system` in that list.
+
 ## [0.2.1] - 2026-12-25
 
 Only the way the release files are built changes. `mkcert` itself is the same as

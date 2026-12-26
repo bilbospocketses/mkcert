@@ -350,7 +350,9 @@ func (m *mkcert) install() {
 		}
 	}
 	if storeEnabled("nss") && nssAvailable() {
-		if m.checkNSS() {
+		if nssUsesSystemStore {
+			log.Print(systemStoreNote())
+		} else if m.checkNSS() {
 			log.Printf("The local CA is already installed in the %s trust store! 👍", NSSBrowsers)
 		} else {
 			if hasCertutil && m.installNSS() {

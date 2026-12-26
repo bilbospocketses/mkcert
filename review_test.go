@@ -430,3 +430,26 @@ func TestAFirefoxProfileAloneIsNoticed(t *testing.T) {
 	}
 	check(true)
 }
+
+// Firefox on Windows trusts what is in the Windows store, so -install must not
+// call it unsupported, and must not say it trusts the CA when TRUST_STORES
+// keeps the CA out of that store.
+func TestInstallKnowsFirefoxUsesTheWindowsStore(t *testing.T) {
+	if want := runtime.GOOS == "windows"; nssUsesSystemStore != want {
+		t.Errorf("nssUsesSystemStore = %v on %s", nssUsesSystemStore, runtime.GOOS)
+	}
+	uses, dbs, help := nssUsesSystemStore, nssDBs, CertutilInstallHelp
+	defer func() { nssUsesSystemStore, nssDBs, CertutilInstallHelp = uses, dbs, help }()
+	nssUsesSystemStore, nssDBs, CertutilInstallHelp = true, []string{t.TempDir()}, ""
+
+	const trusts, leftOut = "trusts the CA through the system trust store", `Add "system" to TRUST_STORES`
+	t.Setenv("TRUST_STORES", "nss")
+	// With the system store left out, install changes nothing here.
+	if out := captureLog(t, (&mkcert{}).install); !strings.Contains(out, leftOut) || strings.Contains(out, trusts) {
+		t.Errorf("nss alone: %q", out)
+	}
+	t.Setenv("TRUST_STORES", "system,nss")
+	if out := systemStoreNote(); !strings.Contains(out, trusts) || strings.Contains(out, leftOut) {
+		t.Errorf("system and nss: %q", out)
+	}
+}

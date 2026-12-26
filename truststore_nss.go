@@ -15,6 +15,20 @@ import (
 	"strings"
 )
 
+// nssUsesSystemStore reports that the browsers here are reached through the
+// system store alone. Firefox 120 and later trusts the CAs that were added to
+// the Windows store, the current user's included, and mkcert has no certutil
+// there to reach Firefox's own store with.
+var nssUsesSystemStore = runtime.GOOS == "windows"
+
+// systemStoreNote is what -install says about such browsers.
+func systemStoreNote() string {
+	if storeEnabled("system") {
+		return NSSBrowsers + " trusts the CA through the system trust store (requires browser restart)! 🦊"
+	}
+	return "Note: " + NSSBrowsers + ` uses the system trust store on your platform. Add "system" to TRUST_STORES to install the CA for it. ℹ️`
+}
+
 var (
 	hasCertutil  bool
 	certutilPath string
