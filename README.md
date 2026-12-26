@@ -107,11 +107,11 @@ mkcert supports the following root stores:
     * `update-ca-trust` (Fedora, RHEL, CentOS) or
     * `update-ca-certificates` (Ubuntu, Debian, OpenSUSE, SLES) or
     * `trust` (Arch)
-* Firefox (macOS and Linux only)
+* Firefox (on Windows through the system store, which Firefox 120 and later trusts by default)
 * Chrome and Chromium
 * Java (when `JAVA_HOME` is set)
 
-To only install the local root CA into a subset of them, you can set the `TRUST_STORES` environment variable to a comma-separated list. Options are: "system", "java" and "nss" (includes Firefox).
+To only install the local root CA into a subset of them, you can set the `TRUST_STORES` environment variable to a comma-separated list. Options are: "system", "java" and "nss" (includes Firefox; on Windows, Firefox needs "system").
 
 ## Advanced topics
 

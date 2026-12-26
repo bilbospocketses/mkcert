@@ -394,11 +394,12 @@ func TestIssuedCertificatesStopAtTheCA(t *testing.T) {
 // the profile only prints a message naming the browsers, and changes nothing.
 func TestAFirefoxProfileAloneIsNoticed(t *testing.T) {
 	dbs, paths, profiles, browsers := nssDBs, firefoxPaths, FirefoxProfiles, NSSBrowsers
-	certutil, help := hasCertutil, CertutilInstallHelp
+	certutil, help, uses := hasCertutil, CertutilInstallHelp, nssUsesSystemStore
 	defer func() {
 		nssDBs, firefoxPaths, FirefoxProfiles, NSSBrowsers = dbs, paths, profiles, browsers
-		hasCertutil, CertutilInstallHelp = certutil, help
+		hasCertutil, CertutilInstallHelp, nssUsesSystemStore = certutil, help, uses
 	}()
+	nssUsesSystemStore = false // the certutil path, on Windows too
 
 	dir := t.TempDir()
 	nssDBs, firefoxPaths, FirefoxProfiles = nil, nil, []string{filepath.Join(dir, "*")}
@@ -429,4 +430,35 @@ func TestAFirefoxProfileAloneIsNoticed(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(true)
+}
+
+// Firefox 120 and later uses the Windows store, unless that is turned off. So
+// -install must not call it unsupported, must name those conditions, and must
+// say so when TRUST_STORES keeps the CA out of that store. It must not say that
+// Firefox trusts the CA: it does not accept an ML-DSA one.
+func TestInstallKnowsFirefoxUsesTheWindowsStore(t *testing.T) {
+	if want := runtime.GOOS == "windows"; nssUsesSystemStore != want {
+		t.Errorf("nssUsesSystemStore = %v on %s", nssUsesSystemStore, runtime.GOOS)
+	}
+	uses, dbs, help := nssUsesSystemStore, nssDBs, CertutilInstallHelp
+	defer func() { nssUsesSystemStore, nssDBs, CertutilInstallHelp = uses, dbs, help }()
+	nssUsesSystemStore, nssDBs, CertutilInstallHelp = true, []string{t.TempDir()}, ""
+
+	const uses120 = "Firefox 120 and later also uses the system trust store, unless its settings or a policy turn that off."
+	const byDefault, leftOut = "Firefox 120 and later uses the system trust store on your platform by default", `Add "system" to TRUST_STORES`
+	for stores, c := range map[string]struct{ want, not string }{
+		"nss":        {byDefault, uses120},
+		"system,nss": {uses120, leftOut},
+	} {
+		t.Setenv("TRUST_STORES", stores)
+		// ignoreCheckFailure makes install take the system store as done, so it
+		// changes nothing here.
+		out := captureLog(t, (&mkcert{ignoreCheckFailure: true}).install)
+		if !strings.Contains(out, c.want) || strings.Contains(out, c.not) || strings.Contains(out, "not available") || strings.Contains(out, "trusts the CA") {
+			t.Errorf("%s: %q", stores, out)
+		}
+		if stores == "nss" && !strings.Contains(out, leftOut) {
+			t.Errorf("%s: no word of the missing store: %q", stores, out)
+		}
+	}
 }

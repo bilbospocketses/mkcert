@@ -106,7 +106,8 @@ const advancedUsage = `Advanced options:
 	$TRUST_STORES (environment variable)
 	    A comma-separated list of trust stores to install the local
 	    root CA into. Options are: "system", "java" and "nss" (includes
-	    Firefox). Autodetected by default.
+	    Firefox; on Windows, Firefox needs "system"). Autodetected by
+	    default.
 
 `
 
@@ -350,7 +351,9 @@ func (m *mkcert) install() {
 		}
 	}
 	if storeEnabled("nss") && nssAvailable() {
-		if m.checkNSS() {
+		if nssUsesSystemStore {
+			log.Print(systemStoreNote())
+		} else if m.checkNSS() {
 			log.Printf("The local CA is already installed in the %s trust store! 👍", NSSBrowsers)
 		} else {
 			if hasCertutil && m.installNSS() {
