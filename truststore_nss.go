@@ -21,11 +21,12 @@ import (
 // certutil there to reach Firefox's own store with.
 var nssUsesSystemStore = runtime.GOOS == "windows"
 
-// systemStoreNote is what -install says about such browsers. It names the
-// condition, because mkcert checks neither Firefox's version nor its settings.
+// systemStoreNote is what -install says about such browsers. It does not say
+// that Firefox trusts this CA: mkcert checks neither its version nor its
+// settings, and Firefox does not accept an ML-DSA CA.
 func systemStoreNote() string {
 	if storeEnabled("system") {
-		return "Firefox 120 and later trusts the CA through the system trust store, unless its settings or a policy turn that off (requires browser restart)! 🦊"
+		return "Firefox 120 and later also uses the system trust store, unless its settings or a policy turn that off. Restart Firefox if it is running. 🦊"
 	}
 	return `Note: Firefox 120 and later uses the system trust store on your platform by default. Add "system" to TRUST_STORES to install the CA there. ℹ️`
 }

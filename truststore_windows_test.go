@@ -12,6 +12,9 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"math/big"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -231,5 +234,29 @@ func TestUninstallPlatformToleratesAnAbsentCA(t *testing.T) {
 	m := &mkcert{caCert: &x509.Certificate{SerialNumber: randomSerialNumber()}}
 	if m.uninstallPlatform() {
 		t.Error("uninstallPlatform claimed to have removed a CA that was never installed")
+	}
+}
+
+// The list named the folder that holds the profiles, not the profiles, so none
+// was ever found and a Firefox outside firefoxPaths went unnoticed.
+func TestFirefoxProfilesAreFound(t *testing.T) {
+	home := t.TempDir()
+	profile := filepath.Join(home, `AppData\Roaming\Mozilla\Firefox\Profiles\abc.default`)
+	if err := os.MkdirAll(profile, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(profile, "cert9.db"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	dbs, profiles := nssDBs, FirefoxProfiles
+	defer func() { nssDBs, FirefoxProfiles = dbs, profiles }()
+	// The list was built from USERPROFILE when the process started.
+	below, ok := strings.CutPrefix(FirefoxProfiles[0], os.Getenv("USERPROFILE"))
+	if !ok {
+		t.Fatalf("%q is not under USERPROFILE", FirefoxProfiles[0])
+	}
+	nssDBs, FirefoxProfiles = nil, []string{home + below}
+	if n := (&mkcert{}).forEachNSSProfile(func(string) {}); n != 1 {
+		t.Errorf("found %d profiles with %q, want 1", n, FirefoxProfiles[0])
 	}
 }
