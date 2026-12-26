@@ -394,11 +394,12 @@ func TestIssuedCertificatesStopAtTheCA(t *testing.T) {
 // the profile only prints a message naming the browsers, and changes nothing.
 func TestAFirefoxProfileAloneIsNoticed(t *testing.T) {
 	dbs, paths, profiles, browsers := nssDBs, firefoxPaths, FirefoxProfiles, NSSBrowsers
-	certutil, help := hasCertutil, CertutilInstallHelp
+	certutil, help, uses := hasCertutil, CertutilInstallHelp, nssUsesSystemStore
 	defer func() {
 		nssDBs, firefoxPaths, FirefoxProfiles, NSSBrowsers = dbs, paths, profiles, browsers
-		hasCertutil, CertutilInstallHelp = certutil, help
+		hasCertutil, CertutilInstallHelp, nssUsesSystemStore = certutil, help, uses
 	}()
+	nssUsesSystemStore = false // the certutil path, on Windows too
 
 	dir := t.TempDir()
 	nssDBs, firefoxPaths, FirefoxProfiles = nil, nil, []string{filepath.Join(dir, "*")}
