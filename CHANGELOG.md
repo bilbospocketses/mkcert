@@ -18,6 +18,11 @@ changes; the original history is unchanged beneath them.
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-26
+
+Corrects what `mkcert` says about Firefox on Windows. The certificates it makes
+and the trust stores it writes to are the same as in `0.2.1`.
+
 ### Fixed
 
 - `-install` on Windows no longer says that Firefox support is not available.
