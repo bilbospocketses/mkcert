@@ -7,10 +7,10 @@ on:
   release:
     types: [published]
 
+# Read-only for the workflow. A job that writes asks for it itself, so a job
+# added later does not get write access it never asked for.
 permissions:
-  contents: write     # upload assets to the release
-  id-token: write     # sigstore OIDC, for provenance
-  attestations: write # actions/attest-build-provenance
+  contents: read
 
 jobs:
   release:
@@ -18,6 +18,10 @@ jobs:
     # Pinned, unlike the test matrix. A release build wants reproducibility;
     # the test matrix wants early warning when a runner image changes.
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write     # upload assets to the release
+      id-token: write     # sigstore OIDC, for provenance
+      attestations: write # actions/attest-build-provenance
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
