@@ -25,8 +25,8 @@ changes; the original history is unchanged beneath them.
   store, which is where `-install` puts this one; its settings or a policy can
   turn that off. With `TRUST_STORES=nss` it now says that `system` is needed in
   that list, and so do `-help` and the README.
-- On Windows, `mkcert` now finds the Firefox profiles, so it also notices a
-  Firefox that is not in `C:\Program Files\Mozilla Firefox`.
+- On Windows, mkcert now finds the Firefox profiles in their usual folder, so it
+  also notices a Firefox that was installed for one user alone.
 
 ## [0.2.1] - 2026-12-25
 
