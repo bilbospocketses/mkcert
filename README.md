@@ -49,8 +49,10 @@ from source.
 
 Each [release](https://github.com/bilbospocketses/mkcert/releases) carries
 binaries for Linux (`amd64`, `arm64`, `armv6`), macOS (`amd64`, `arm64`) and
-Windows (`amd64`, `arm64`), a `SHA256SUMS.txt`, and a build-provenance
-attestation. Assets are named `mkcert-<tag>-<os>-<arch>`. With the
+Windows (`amd64`, `arm64`), their checksums in `mkcert-<tag>-SHA256SUMS.txt`,
+and a build-provenance attestation. The binaries are named
+`mkcert-<tag>-<os>-<arch>`, where macOS is `darwin` and the Windows names end in
+`.exe`. With the
 [GitHub CLI](https://cli.github.com/), fetch the latest release and verify it
 before use -- here for Linux `amd64`:
 
@@ -63,7 +65,9 @@ sudo cp mkcert-*-linux-amd64 /usr/local/bin/mkcert
 ```
 
 On Windows, the same `gh release download` with `--pattern '*-windows-amd64.exe'`.
-If you're running into permission problems try running `mkcert` as an Administrator.
+`mkcert` uses the store and the CA folder of the current user, so it does not need
+an Administrator. Only a Java that you may not write to does. Then stay with your
+own account: another one has its own store and its own CA folder.
 
 ### Build from source
 
@@ -88,7 +92,7 @@ On Linux, install it first:
 ```
 sudo apt install libnss3-tools
     -or-
-sudo yum install nss-tools
+sudo dnf install nss-tools   # or yum
     -or-
 sudo pacman -S nss
     -or-
@@ -102,16 +106,38 @@ On macOS, `brew install nss` if you use Firefox.
 mkcert supports the following root stores:
 
 * macOS system store
-* Windows system store
+* Windows system store, for the current user only
 * Linux variants that provide either
     * `update-ca-trust` (Fedora, RHEL, CentOS) or
     * `update-ca-certificates` (Ubuntu, Debian, OpenSUSE, SLES) or
     * `trust` (Arch)
 * Firefox (on Windows through the system store, which Firefox 120 and later trusts by default)
 * Chrome and Chromium
-* Java (when `JAVA_HOME` is set)
+* Java (when `JAVA_HOME` is set, and its `cacerts` file still has the default password, `changeit`)
 
-To only install the local root CA into a subset of them, you can set the `TRUST_STORES` environment variable to a comma-separated list. Options are: "system", "java" and "nss" (includes Firefox; on Windows, Firefox needs "system").
+On Linux, mkcert recognizes the system store by its folder, and uses the first of these that exists:
+`/etc/pki/ca-trust/source/anchors`, `/usr/local/share/ca-certificates`,
+`/etc/ca-certificates/trust-source/anchors` and `/usr/share/pki/trust/anchors`.
+It does not look for the profiles of browsers installed with Flatpak.
+
+On Linux and macOS, mkcert runs `sudo` itself for the stores that need it, and `sudo` may ask for your password. Do not start mkcert with `sudo`: the CA key would then belong to root, and your own account could not use it.
+
+To use only some of the stores, set the `TRUST_STORES` environment variable to a comma-separated list. Options are: "system", "java" and "nss" (Firefox and, on Linux, Chrome and Chromium; on Windows, Firefox needs "system"), or "none" for no store at all. The list counts for `-install`, for `-uninstall` and for the checks before a certificate is made. Any other name is ignored without a message.
+
+### Uninstalling the CA
+
+```
+mkcert -uninstall
+```
+
+This takes the CA in the [CA folder](#changing-the-location-of-the-ca-files) out of the trust stores. If that folder holds no CA, it ends with an error and changes nothing. It leaves behind:
+
+* the CA itself, `rootCA.pem` and `rootCA-key.pem`, in the folder that `mkcert -CAROOT` prints
+* the certificates you made with it
+* a CA from another `CAROOT`: run `-uninstall` once for each
+* any store that `TRUST_STORES` leaves out, and any Java other than the one in `JAVA_HOME`
+* on macOS, the certificate in the System keychain, without its trust settings
+* what you set up by hand, such as `NODE_EXTRA_CA_CERTS`, a phone or another computer
 
 ## Advanced topics
 
@@ -162,12 +188,17 @@ To only install the local root CA into a subset of them, you can set the `TRUST_
 	    you constrain one and not the other.
 
 	-ca-name NAME
-	    Name for the CA in trust stores, instead of "mkcert <user>@<host>".
+	    Name in the CA certificate, instead of "mkcert <user>@<host>".
 	    Applied when the CA is CREATED. The user@host provenance is kept in
-	    the organizational unit either way.
+	    the organizational unit either way. Firefox, Java and, on Linux,
+	    Chrome and the system store keep the CA under the name "mkcert
+	    development CA <serial number>".
 
 	-CAROOT
 	    Print the CA certificate and key storage location.
+
+	-version
+	    Print the version of mkcert.
 ```
 
 > **Note:** You _must_ place these options before the domain names list.
@@ -200,8 +231,10 @@ everyday one keeps working in every browser:
 CAROOT="$HOME/mkcert-mldsa" mkcert -mldsa example.test
 ```
 
-`-install` stops at the first trust store that refuses the CA. Set `TRUST_STORES`
-to choose the [stores](#supported-root-stores) it uses.
+`-install` stops with an error when the program that manages a trust store refuses
+the CA. If it finds no `certutil` or no browser profile, or the browsers' store does
+not accept the CA, it says so and goes on to the next store without an error. Set
+`TRUST_STORES` to choose the [stores](#supported-root-stores) it uses.
 
 ### S/MIME
 

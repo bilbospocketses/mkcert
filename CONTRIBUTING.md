@@ -55,7 +55,7 @@ annotated-tag object, and give it a precise version comment (`# v7.0.1`, never
 
 Releases are plain `vX.Y.Z` tags, from `v0.1.0`. `release.yml` refuses any other
 shape. Publishing a GitHub release builds the binaries for seven platforms,
-writes `SHA256SUMS.txt`, attests every artefact, and uploads them.
+writes `mkcert-<tag>-SHA256SUMS.txt`, attests every artifact, and uploads them.
 
 ## Reporting bugs
 

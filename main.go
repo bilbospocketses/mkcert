@@ -30,7 +30,8 @@ import (
 const shortUsage = `Usage of mkcert:
 
 	$ mkcert -install
-	Install the local CA in the system trust store.
+	Install the local CA in the trust stores. On Linux and macOS this
+	runs sudo where it has to, so do not start mkcert with sudo.
 
 	$ mkcert example.org
 	Generate "example.org.pem" and "example.org-key.pem".
@@ -42,7 +43,7 @@ const shortUsage = `Usage of mkcert:
 	Generate "_wildcard.example.it.pem" and "_wildcard.example.it-key.pem".
 
 	$ mkcert -uninstall
-	Uninstall the local CA (but do not delete it).
+	Uninstall the local CA from the trust stores (but do not delete it).
 
 `
 
@@ -92,22 +93,29 @@ const advancedUsage = `Advanced options:
 	    you constrain one and not the other.
 
 	-ca-name NAME
-	    Name for the CA in trust stores, instead of "mkcert <user>@<host>".
+	    Name in the CA certificate, instead of "mkcert <user>@<host>".
 	    Applied when the CA is CREATED. The user@host provenance is kept in
-	    the organizational unit either way.
+	    the organizational unit either way. Firefox, Java and, on Linux,
+	    Chrome and the system store keep the CA under the name "mkcert
+	    development CA <serial number>".
 
 	-CAROOT
 	    Print the CA certificate and key storage location.
+
+	-version
+	    Print the version of mkcert.
 
 	$CAROOT (environment variable)
 	    Set the CA certificate and key storage location. (This allows
 	    maintaining multiple local CAs in parallel.)
 
 	$TRUST_STORES (environment variable)
-	    A comma-separated list of trust stores to install the local
-	    root CA into. Options are: "system", "java" and "nss" (includes
-	    Firefox; on Windows, Firefox needs "system"). Autodetected by
-	    default.
+	    A comma-separated list of the only trust stores that -install,
+	    -uninstall and the checks before a certificate use. Options are:
+	    "system", "java" and "nss" (Firefox and, on Linux, Chrome and
+	    Chromium; on Windows, Firefox needs "system"), or "none" for no
+	    store at all. Any other name is ignored without a message.
+	    Autodetected by default.
 
 `
 

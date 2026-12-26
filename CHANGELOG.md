@@ -18,6 +18,30 @@ changes; the original history is unchanged beneath them.
 
 ## [Unreleased]
 
+### Changed
+
+- `-uninstall`, `-CAROOT` and `-version` together with `-csr` are now refused. They
+  used to ignore the CSR without a word.
+
+### Fixed
+
+- `-install -csr` now signs the CSR, as `-help` and the README say. It used to
+  install the CA, make no certificate and report no error.
+- `-uninstall` no longer creates a CA when the `CAROOT` folder holds none. It names
+  the folder it looked in and ends with an error, because nothing was uninstalled.
+- `-uninstall` reports each kind of trust store it looked in, Java's included, and
+  no longer reports the browsers' stores when it found none.
+- A `JAVA_HOME` with `keytool` but no `cacerts` file no longer ends `-install` and
+  `-uninstall` with an error. mkcert says so and goes on to the next store.
+- On a Linux with `dnf` and no `yum` command, `-install` now names the package that
+  has `certutil`, instead of saying that the browsers are not supported.
+- The warning about the limit of macOS and iOS says that 825 days "reaches or
+  exceeds" it. It starts at 825 days, which does not exceed 825.
+- `-help` and the README now describe `-uninstall` and what it leaves behind,
+  `-version`, the use of `sudo`, the Windows store being the current user's, the
+  whole effect of `TRUST_STORES`, what `-ca-name` names, the password mkcert
+  expects of Java's store, and the limits on Linux.
+
 ## [0.2.2] - 2026-12-26
 
 Corrects what `mkcert` says about Firefox on Windows. The certificates it makes
