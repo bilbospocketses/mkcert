@@ -30,6 +30,8 @@ func init() {
 		CertutilInstallHelp = "apt install libnss3-tools"
 	case binaryExists("yum"):
 		CertutilInstallHelp = "yum install nss-tools"
+	case binaryExists("dnf"):
+		CertutilInstallHelp = "dnf install nss-tools"
 	case binaryExists("zypper"):
 		CertutilInstallHelp = "zypper install mozilla-nss-tools"
 	case binaryExists("pacman"):

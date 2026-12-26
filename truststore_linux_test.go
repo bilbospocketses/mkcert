@@ -6,8 +6,10 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -30,5 +32,25 @@ func TestXDGBrowserStoresAreSearched(t *testing.T) {
 				t.Errorf("%s=%q gives %q, want %q", env, value, got, want)
 			}
 		}
+	}
+}
+
+// On a system with dnf and no yum command, mkcert said that the browsers are
+// not supported instead of naming the package with certutil.
+func TestCertutilHintKnowsDnf(t *testing.T) {
+	bin, home := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "dnf"), []byte("#!/bin/sh\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(home, ".pki", "nssdb"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	// The PATH holds no certutil, so -install can only print the hint.
+	cmd := exec.Command(os.Args[0], "-install")
+	cmd.Dir = t.TempDir()
+	cmd.Env = append(os.Environ(), mainEnv+"=1", "TRUST_STORES=nss", "CAROOT="+t.TempDir(), "HOME="+home, "PATH="+bin)
+	out, err := cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), `"dnf install nss-tools"`) {
+		t.Errorf("%v: %s", err, out)
 	}
 }
