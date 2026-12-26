@@ -190,9 +190,10 @@ This takes the CA in the [CA folder](#changing-the-location-of-the-ca-files) out
 	-ca-name NAME
 	    Name in the CA certificate, instead of "mkcert <user>@<host>".
 	    Applied when the CA is CREATED. The user@host provenance is kept in
-	    the organizational unit either way. Firefox, Java and, on Linux,
-	    Chrome and the system store keep the CA under the name "mkcert
-	    development CA <serial number>".
+	    the organizational unit either way. Firefox on Linux and macOS,
+	    Chrome on Linux, Java and the Linux system store file the CA under a
+	    name made of "mkcert development CA" and the serial number.
+	    Firefox's certificate manager still shows NAME.
 
 	-CAROOT
 	    Print the CA certificate and key storage location.
@@ -232,9 +233,10 @@ CAROOT="$HOME/mkcert-mldsa" mkcert -mldsa example.test
 ```
 
 `-install` stops with an error when the program that manages a trust store refuses
-the CA. If it finds no `certutil` or no browser profile, or the browsers' store does
-not accept the CA, it says so and goes on to the next store without an error. Set
-`TRUST_STORES` to choose the [stores](#supported-root-stores) it uses.
+the CA. If it finds no `certutil`, or a browser without a profile, or the browsers'
+store does not accept the CA, it says so and goes on to the next store; the exit
+code stays 0. If it finds no browser at all, it says nothing. Set `TRUST_STORES` to
+choose the [stores](#supported-root-stores) it uses.
 
 ### S/MIME
 

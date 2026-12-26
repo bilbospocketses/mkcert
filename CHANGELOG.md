@@ -31,16 +31,16 @@ changes; the original history is unchanged beneath them.
   the folder it looked in and ends with an error, because nothing was uninstalled.
 - `-uninstall` reports each kind of trust store it looked in, Java's included, and
   no longer reports the browsers' stores when it found none.
-- A `JAVA_HOME` with `keytool` but no `cacerts` file no longer ends `-install` and
-  `-uninstall` with an error. mkcert says so and goes on to the next store.
+- With a `JAVA_HOME` that has `keytool` but no `cacerts` file, `-install` no longer
+  ends with an error. `-install` and `-uninstall` say so and go on to the next store.
 - On a Linux with `dnf` and no `yum` command, `-install` now names the package that
   has `certutil`, instead of saying that the browsers are not supported.
 - The warning about the limit of macOS and iOS says that 825 days "reaches or
   exceeds" it. It starts at 825 days, which does not exceed 825.
-- `-help` and the README now describe `-uninstall` and what it leaves behind,
-  `-version`, the use of `sudo`, the Windows store being the current user's, the
-  whole effect of `TRUST_STORES`, what `-ca-name` names, the password mkcert
-  expects of Java's store, and the limits on Linux.
+- `-help` and the README now describe `-version`, the use of `sudo`, the whole
+  effect of `TRUST_STORES` and what `-ca-name` names. The README also describes what
+  `-uninstall` leaves behind, the Windows store being the current user's, the
+  password mkcert expects of Java's store, and the limits on Linux.
 
 ## [0.2.2] - 2026-12-26
 

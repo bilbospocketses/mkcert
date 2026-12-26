@@ -138,8 +138,8 @@ func TestUninstallNamesOnlyTheNSSStoresItLookedIn(t *testing.T) {
 }
 
 // setUpKeytool makes this test binary the keytool. It answers every call with
-// success and changes nothing: see TestMain.
-func setUpKeytool(t *testing.T, cacerts string) {
+// success and only writes its arguments to the file argsFile: see TestMain.
+func setUpKeytool(t *testing.T, cacerts string) (argsFile string) {
 	t.Helper()
 	java, keytool, path, store, run := hasJava, hasKeytool, keytoolPath, cacertsPath, runKeytool
 	t.Cleanup(func() {
@@ -148,20 +148,28 @@ func setUpKeytool(t *testing.T, cacerts string) {
 	hasJava, hasKeytool, keytoolPath, cacertsPath = true, true, os.Args[0], cacerts
 	runKeytool = func(...string) ([]byte, error) { return nil, nil } // the CA is not listed
 	t.Setenv("TRUST_STORES", "java")
-	t.Setenv(keytoolEnv, "1")
+	argsFile = filepath.Join(t.TempDir(), "keytool-args")
+	t.Setenv(keytoolEnv, argsFile)
+	return argsFile
 }
 
 func TestUninstallReportsJava(t *testing.T) {
-	setUpKeytool(t, "cacerts")
+	argsFile := setUpKeytool(t, "cacerts")
 	m := newTestCA(t, &mkcert{})
 	if out := captureLog(t, m.uninstall); !strings.Contains(out, "now uninstalled from Java's trust store") {
 		t.Errorf("no word of the Java store: %q", out)
 	}
+	args, err := os.ReadFile(argsFile)
+	if err != nil {
+		t.Fatalf("keytool was not called: %v", err)
+	}
+	if want := "-delete\n-alias\n" + m.caUniqueName() + "\n"; !strings.HasPrefix(string(args), want) {
+		t.Errorf("keytool was called with %q, want it to start with %q", args, want)
+	}
 }
 
 // With a keytool and no cacerts under JAVA_HOME, -install and -uninstall ran
-// keytool on an empty path and ended with its error. On the way out that came
-// before the system store.
+// keytool on an empty path, and -install ended with its error.
 func TestJavaWithoutCacertsIsSkipped(t *testing.T) {
 	setUpKeytool(t, "")
 	m := newTestCA(t, &mkcert{})

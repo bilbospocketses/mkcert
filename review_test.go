@@ -302,11 +302,15 @@ func TestTrustStoresListMayHaveSpaces(t *testing.T) {
 // becomes mkcert instead of running tests.
 const mainEnv = "MKCERT_TEST_RUN_MAIN"
 
-// keytoolEnv makes this test binary a keytool that always succeeds.
+// keytoolEnv makes this test binary a keytool that always succeeds. Its value is
+// the file that gets the arguments, one per line.
 const keytoolEnv = "MKCERT_TEST_RUN_KEYTOOL"
 
 func TestMain(m *testing.M) {
-	if os.Getenv(keytoolEnv) != "" {
+	if path := os.Getenv(keytoolEnv); path != "" {
+		if err := os.WriteFile(path, []byte(strings.Join(os.Args[1:], "\n")+"\n"), 0600); err != nil {
+			log.Fatalln(err)
+		}
 		os.Exit(0)
 	}
 	if os.Getenv(mainEnv) != "" {

@@ -95,9 +95,10 @@ const advancedUsage = `Advanced options:
 	-ca-name NAME
 	    Name in the CA certificate, instead of "mkcert <user>@<host>".
 	    Applied when the CA is CREATED. The user@host provenance is kept in
-	    the organizational unit either way. Firefox, Java and, on Linux,
-	    Chrome and the system store keep the CA under the name "mkcert
-	    development CA <serial number>".
+	    the organizational unit either way. Firefox on Linux and macOS,
+	    Chrome on Linux, Java and the Linux system store file the CA under a
+	    name made of "mkcert development CA" and the serial number.
+	    Firefox's certificate manager still shows NAME.
 
 	-CAROOT
 	    Print the CA certificate and key storage location.
@@ -197,7 +198,7 @@ func main() {
 	}
 	if exceedsAppleLimit(*daysFlag) {
 		log.Printf("Warning: %d days reaches or exceeds the %d-day limit macOS and iOS apply to every certificate, "+
-			"including locally-trusted ones, so Apple platforms will reject it", *daysFlag, appleValidityLimitDays)
+			"including locally-trusted ones, so Apple platforms may reject it", *daysFlag, appleValidityLimitDays)
 	}
 	if *nameConstraintsFlag != "" {
 		if _, _, err := parseNameConstraints(*nameConstraintsFlag); err != nil {
