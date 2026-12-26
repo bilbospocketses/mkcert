@@ -11,6 +11,7 @@ import (
 	"crypto/x509"
 	"math/big"
 	"net"
+	"slices"
 	"testing"
 	"time"
 )
@@ -65,14 +66,9 @@ func TestParseNameConstraintsSplitsDNSFromCIDR(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	// Upstream adds the leading-dot form so subdomains are permitted too.
-	wantDNS := map[string]bool{"example.test": true, ".example.test": true}
-	if len(dns) != len(wantDNS) {
-		t.Errorf("got DNS constraints %v, want %d entries", dns, len(wantDNS))
-	}
-	for _, d := range dns {
-		if !wantDNS[d] {
-			t.Errorf("unexpected DNS constraint %q", d)
-		}
+	wantDNS := []string{".example.test", "example.test"}
+	if got := slices.Sorted(slices.Values(dns)); !slices.Equal(got, wantDNS) {
+		t.Errorf("got DNS constraints %q, want %q", got, wantDNS)
 	}
 	if len(ips) != 2 {
 		t.Fatalf("got %d IP ranges, want 2: %v", len(ips), ips)

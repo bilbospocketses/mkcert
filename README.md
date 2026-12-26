@@ -134,7 +134,7 @@ This takes the CA in the [CA folder](#changing-the-location-of-the-ca-files) out
 
 * the CA itself, `rootCA.pem` and `rootCA-key.pem`, in the folder that `mkcert -CAROOT` prints
 * the certificates you made with it
-* a CA from another `CAROOT`: run `-uninstall` once for each
+* a CA from another `CAROOT`: run `-uninstall` once for each. On Linux one exception: an entry that a very old version made, under the name `mkcert-rootCA`, always goes too
 * any store that `TRUST_STORES` leaves out, and any Java other than the one in `JAVA_HOME`
 * on macOS, the certificate in the System keychain, without its trust settings
 * what you set up by hand, such as `NODE_EXTRA_CA_CERTS`, a phone or another computer
