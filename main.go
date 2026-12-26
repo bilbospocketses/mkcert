@@ -30,7 +30,8 @@ import (
 const shortUsage = `Usage of mkcert:
 
 	$ mkcert -install
-	Install the local CA in the system trust store.
+	Install the local CA in the trust stores. On Linux and macOS this
+	runs sudo where it has to, so do not start mkcert with sudo.
 
 	$ mkcert example.org
 	Generate "example.org.pem" and "example.org-key.pem".
@@ -42,7 +43,7 @@ const shortUsage = `Usage of mkcert:
 	Generate "_wildcard.example.it.pem" and "_wildcard.example.it-key.pem".
 
 	$ mkcert -uninstall
-	Uninstall the local CA (but do not delete it).
+	Uninstall the local CA from the trust stores (but do not delete it).
 
 `
 
@@ -92,22 +93,30 @@ const advancedUsage = `Advanced options:
 	    you constrain one and not the other.
 
 	-ca-name NAME
-	    Name for the CA in trust stores, instead of "mkcert <user>@<host>".
+	    Name in the CA certificate, instead of "mkcert <user>@<host>".
 	    Applied when the CA is CREATED. The user@host provenance is kept in
-	    the organizational unit either way.
+	    the organizational unit either way. Firefox on Linux and macOS,
+	    Chrome on Linux, Java and the Linux system store file the CA under a
+	    name made of "mkcert development CA" and the serial number.
+	    Firefox's certificate manager still shows NAME.
 
 	-CAROOT
 	    Print the CA certificate and key storage location.
+
+	-version
+	    Print the version of mkcert.
 
 	$CAROOT (environment variable)
 	    Set the CA certificate and key storage location. (This allows
 	    maintaining multiple local CAs in parallel.)
 
 	$TRUST_STORES (environment variable)
-	    A comma-separated list of trust stores to install the local
-	    root CA into. Options are: "system", "java" and "nss" (includes
-	    Firefox; on Windows, Firefox needs "system"). Autodetected by
-	    default.
+	    A comma-separated list of the only trust stores that -install,
+	    -uninstall and the checks before a certificate use. Options are:
+	    "system", "java" and "nss" (Firefox and, on Linux, Chrome and
+	    Chromium; on Windows, Firefox needs "system"), or "none" for no
+	    store at all. Any other name is ignored without a message.
+	    Autodetected by default.
 
 `
 
@@ -152,6 +161,10 @@ func main() {
 		fmt.Print(advancedUsage)
 		return
 	}
+	if *csrFlag != "" && (*uninstallFlag || *carootFlag || *versionFlag || *pkcs12Flag || *ecdsaFlag || *rsaFlag || *mldsaFlag ||
+		*clientFlag || *keyFileFlag != "" || *p12FileFlag != "") {
+		log.Fatalln("ERROR: can only combine -csr with -install, -cert-file, -days, -name-constraints and -ca-name")
+	}
 	if *versionFlag {
 		if Version != "" {
 			fmt.Println(Version)
@@ -177,9 +190,6 @@ func main() {
 	if *ecdsaFlag && *rsaFlag || *ecdsaFlag && *mldsaFlag || *rsaFlag && *mldsaFlag {
 		log.Fatalln("ERROR: you can only set one of -ecdsa, -rsa and -mldsa")
 	}
-	if *csrFlag != "" && (*pkcs12Flag || *ecdsaFlag || *rsaFlag || *mldsaFlag || *clientFlag || *keyFileFlag != "" || *p12FileFlag != "") {
-		log.Fatalln("ERROR: can only combine -csr with -install, -cert-file, -days, -name-constraints and -ca-name")
-	}
 	if *csrFlag != "" && flag.NArg() != 0 {
 		log.Fatalln("ERROR: can't specify extra arguments when using -csr")
 	}
@@ -187,8 +197,8 @@ func main() {
 		log.Fatalln("ERROR: -days must be a positive number of days")
 	}
 	if exceedsAppleLimit(*daysFlag) {
-		log.Printf("Warning: %d days exceeds the %d-day limit macOS and iOS apply to every certificate, "+
-			"including locally-trusted ones, so Apple platforms will reject it", *daysFlag, appleValidityLimitDays)
+		log.Printf("Warning: %d days reaches or exceeds the %d-day limit macOS and iOS apply to every certificate, "+
+			"including locally-trusted ones, so Apple platforms may reject it", *daysFlag, appleValidityLimitDays)
 	}
 	if *nameConstraintsFlag != "" {
 		if _, _, err := parseNameConstraints(*nameConstraintsFlag); err != nil {
@@ -234,6 +244,11 @@ func (m *mkcert) Run(args []string) {
 	if m.CAROOT == "" {
 		log.Fatalln("ERROR: failed to find the default CA location, set one as the CAROOT env var")
 	}
+	if m.uninstallMode && !pathExists(filepath.Join(m.CAROOT, rootName)) {
+		// loadCA would create a CA, and the stores would keep the one that was meant.
+		log.Fatalf("ERROR: nothing was uninstalled, because there is no %s in %s\n"+
+			"If the CA is in another folder, set the CAROOT env var to it", rootName, m.CAROOT)
+	}
 	fatalIfErr(os.MkdirAll(m.CAROOT, 0755), "failed to create the CAROOT")
 	m.loadCA()
 	if !m.uninstallMode {
@@ -242,7 +257,7 @@ func (m *mkcert) Run(args []string) {
 
 	if m.installMode {
 		m.install()
-		if len(args) == 0 {
+		if len(args) == 0 && m.csrPath == "" {
 			return
 		}
 	} else if m.uninstallMode {
@@ -370,11 +385,13 @@ func (m *mkcert) install() {
 		if m.checkJava() {
 			log.Println("The local CA is already installed in Java's trust store! 👍")
 		} else {
-			if hasKeytool {
+			if !hasKeytool {
+				log.Println(`Warning: "keytool" is not available, so the CA can't be automatically installed in Java's trust store! ⚠️`)
+			} else if cacertsPath == "" {
+				log.Printf(`Warning: there is no "cacerts" file in JAVA_HOME (%s), so the CA can't be installed in Java's trust store! ⚠️`, javaHome)
+			} else {
 				m.installJava()
 				log.Println("The local CA is now installed in Java's trust store! ☕️")
-			} else {
-				log.Println(`Warning: "keytool" is not available, so the CA can't be automatically installed in Java's trust store! ⚠️`)
 			}
 		}
 	}
@@ -384,7 +401,10 @@ func (m *mkcert) install() {
 func (m *mkcert) uninstall() {
 	if storeEnabled("nss") && nssAvailable() {
 		if hasCertutil {
-			m.uninstallNSS()
+			if m.uninstallNSS() > 0 {
+				log.Printf("The local CA is now uninstalled from the %s trust store(s)! 👋", NSSBrowsers)
+				log.Print("")
+			}
 		} else if CertutilInstallHelp != "" {
 			log.Print("")
 			log.Printf(`Warning: "certutil" is not available, so the CA can't be automatically uninstalled from %s (if it was ever installed)! ⚠️`, NSSBrowsers)
@@ -393,19 +413,22 @@ func (m *mkcert) uninstall() {
 		}
 	}
 	if storeEnabled("java") && hasJava {
-		if hasKeytool {
-			m.uninstallJava()
-		} else {
+		if !hasKeytool {
 			log.Print("")
 			log.Println(`Warning: "keytool" is not available, so the CA can't be automatically uninstalled from Java's trust store (if it was ever installed)! ⚠️`)
+			log.Print("")
+		} else if cacertsPath == "" {
+			log.Print("")
+			log.Printf(`Warning: there is no "cacerts" file in JAVA_HOME (%s), so the CA can't be uninstalled from Java's trust store (if it was ever installed)! ⚠️`, javaHome)
+			log.Print("")
+		} else {
+			m.uninstallJava()
+			log.Print("The local CA is now uninstalled from Java's trust store! 👋")
 			log.Print("")
 		}
 	}
 	if storeEnabled("system") && m.uninstallPlatform() {
 		log.Print("The local CA is now uninstalled from the system trust store(s)! 👋")
-		log.Print("")
-	} else if storeEnabled("nss") && hasCertutil {
-		log.Printf("The local CA is now uninstalled from the %s trust store(s)! 👋", NSSBrowsers)
 		log.Print("")
 	}
 }

@@ -156,7 +156,9 @@ func TestCheckJavaReturnsFalseWhenKeytoolFails(t *testing.T) {
 	defer func() { runKeytool, hasKeytool = origRun, origHasKeytool }()
 
 	hasKeytool = true
+	called := false
 	runKeytool = func(args ...string) ([]byte, error) {
+		called = true
 		return []byte("keytool error: java.lang.Exception: Keystore file does not exist"),
 			&exitError{"exit status 1"}
 	}
@@ -164,6 +166,9 @@ func TestCheckJavaReturnsFalseWhenKeytoolFails(t *testing.T) {
 	m := &mkcert{caCert: &x509.Certificate{Raw: []byte("not a real certificate")}}
 	if m.checkJava() {
 		t.Error("checkJava reported the CA as installed despite keytool failing")
+	}
+	if !called {
+		t.Error("checkJava did not ask keytool")
 	}
 }
 

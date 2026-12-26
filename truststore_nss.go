@@ -132,8 +132,9 @@ func (m *mkcert) installNSS() bool {
 	return true
 }
 
-func (m *mkcert) uninstallNSS() {
-	m.forEachNSSProfile(func(profile string) {
+// uninstallNSS returns the number of stores it looked in.
+func (m *mkcert) uninstallNSS() int {
+	return m.forEachNSSProfile(func(profile string) {
 		err := exec.Command(certutilPath, "-V", "-d", profile, "-u", "L", "-n", m.caUniqueName()).Run()
 		if err != nil {
 			return
