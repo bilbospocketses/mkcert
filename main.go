@@ -106,6 +106,9 @@ const advancedUsage = `Advanced options:
 	-version
 	    Print the version of mkcert.
 
+	-licenses
+	    Print the license of mkcert and those of the parts by others in it.
+
 	$CAROOT (environment variable)
 	    Set the CA certificate and key storage location. (This allows
 	    maintaining multiple local CAs in parallel.)
@@ -146,6 +149,7 @@ func main() {
 		keyFileFlag   = flag.String("key-file", "", "")
 		p12FileFlag   = flag.String("p12-file", "", "")
 		versionFlag   = flag.Bool("version", false, "")
+		licensesFlag  = flag.Bool("licenses", false, "")
 
 		daysFlag            = flag.Int("days", 0, "")
 		nameConstraintsFlag = flag.String("name-constraints", "", "")
@@ -161,7 +165,7 @@ func main() {
 		fmt.Print(advancedUsage)
 		return
 	}
-	if *csrFlag != "" && (*uninstallFlag || *carootFlag || *versionFlag || *pkcs12Flag || *ecdsaFlag || *rsaFlag || *mldsaFlag ||
+	if *csrFlag != "" && (*uninstallFlag || *carootFlag || *versionFlag || *licensesFlag || *pkcs12Flag || *ecdsaFlag || *rsaFlag || *mldsaFlag ||
 		*clientFlag || *keyFileFlag != "" || *p12FileFlag != "") {
 		log.Fatalln("ERROR: can only combine -csr with -install, -cert-file, -days, -name-constraints and -ca-name")
 	}
@@ -175,6 +179,10 @@ func main() {
 			return
 		}
 		fmt.Println("(unknown)")
+		return
+	}
+	if *licensesFlag {
+		fmt.Printf("%s\n%s", licenseText, thirdPartyNotices)
 		return
 	}
 	if *carootFlag {

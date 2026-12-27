@@ -43,6 +43,14 @@ a system or browser trust store.
 - Add an entry to `CHANGELOG.md` under `[Unreleased]` for any user-visible
   change. Do not add a version heading yourself.
 
+## Dependencies
+
+`THIRD-PARTY-NOTICES.md` lists every part by others in the released binaries, with
+its version and its license text. A test compares it with `go.mod` and with the
+modules' own license files, so a PR that updates a module or the `toolchain` line,
+one from Dependabot included, also needs the new version there. For a new Go, look
+in its standard library for notices of other authors too: no test finds those.
+
 ## Workflow files
 
 `sha_pinning_required` is on, so every `uses:` must be pinned to a full commit

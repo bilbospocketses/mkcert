@@ -200,6 +200,9 @@ This takes the CA in the [CA folder](#changing-the-location-of-the-ca-files) out
 
 	-version
 	    Print the version of mkcert.
+
+	-licenses
+	    Print the license of mkcert and those of the parts by others in it.
 ```
 
 > **Note:** You _must_ place these options before the domain names list.

@@ -18,6 +18,12 @@ changes; the original history is unchanged beneath them.
 
 ## [Unreleased]
 
+### Added
+
+- `-licenses` prints mkcert's license and the licenses of the parts by others in the
+  binary: Go, its modules, and what those contain from other authors. The list is in
+  `THIRD-PARTY-NOTICES.md`.
+
 ### Changed
 
 - `-uninstall`, `-CAROOT` and `-version` together with `-csr` are now refused. They

@@ -60,7 +60,7 @@ func TestInstallAloneOnlyInstalls(t *testing.T) {
 
 // These flags never sign anything, and used to drop the CSR without a word.
 func TestCSRRefusesFlagsThatSignNothing(t *testing.T) {
-	for _, name := range []string{"-uninstall", "-CAROOT", "-version"} {
+	for _, name := range []string{"-uninstall", "-CAROOT", "-version", "-licenses"} {
 		caRoot := t.TempDir()
 		out, code := runMkcert(t, caRoot, name, "-csr", "in.csr")
 		if code != 1 || !strings.Contains(out, "can only combine -csr with") {
