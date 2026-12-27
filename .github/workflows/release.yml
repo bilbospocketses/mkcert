@@ -65,10 +65,12 @@ jobs:
           awk -v heading="## [${TAG#v}] - " '
             function flush() { if (text != "") print text; text = "" }
             {
-              fence = rest = ""
-              if (match($0, /^ *(```+|~~~+)/)) {
-                fence = substr($0, 1, RLENGTH); sub(/^ +/, "", fence)
-                rest = substr($0, RLENGTH + 1)
+              fence = rest = ""; line = $0
+              # A block may open on the line of its list item.
+              if (block == "") sub(/^ *(- |[0-9]+[.)] ) */, "", line)
+              if (match(line, /^ *(```+|~~~+)/)) {
+                fence = substr(line, 1, RLENGTH); sub(/^ +/, "", fence)
+                rest = substr(line, RLENGTH + 1)
               }
               code = block != ""
               if (code) { if (index(fence, block) == 1 && rest ~ /^ *$/) block = "" }

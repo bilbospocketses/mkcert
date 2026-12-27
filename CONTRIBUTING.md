@@ -60,7 +60,7 @@ by hand. The tag builds the binaries for seven platforms, writes
 release with all of them attached. Its notes are the version's section of
 `CHANGELOG.md`, which must be there before the tag. If a step fails, there is no
 release: run the failed job again, or fix the cause and use the next version,
-because a `v*` tag cannot be moved or deleted.
+because a `v*` tag is never moved or deleted.
 
 ## Reporting bugs
 
