@@ -25,6 +25,9 @@ changes; the original history is unchanged beneath them.
 
 ### Fixed
 
+- A new release now appears with all its files attached. It used to be the latest
+  release for about a minute before its files were there, and would have stayed
+  empty if the build had failed.
 - `-install -csr` now signs the CSR, as `-help` and the README say. It used to
   install the CA, make no certificate and report no error.
 - `-uninstall` no longer creates a CA when the `CAROOT` folder holds none. It names

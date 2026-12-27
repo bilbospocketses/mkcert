@@ -1,11 +1,13 @@
 name: Release
 
-# Publishing a GitHub release builds the binaries and attaches them. The tag is
-# the single source of truth for the version: it is validated below, stamped
-# into the binary through -ldflags, and used in every asset name.
+# Pushing a `v*` tag builds the binaries and then publishes the release with all
+# of them attached. It used to start on a published release, which was then the
+# latest one, without files, until the build ended, or for good if it failed.
+# The tag is the single source of truth for the version: it is validated below,
+# stamped into the binary through -ldflags, and used in every asset name.
 on:
-  release:
-    types: [published]
+  push:
+    tags: ['v*']
 
 # Read-only for the workflow. A job that writes asks for it itself, so a job
 # added later does not get write access it never asked for.
@@ -14,12 +16,12 @@ permissions:
 
 jobs:
   release:
-    name: Build, attest and upload
+    name: Build, attest and publish
     # Pinned, unlike the test matrix. A release build wants reproducibility;
     # the test matrix wants early warning when a runner image changes.
     runs-on: ubuntu-24.04
     permissions:
-      contents: write     # upload assets to the release
+      contents: write     # create the release
       id-token: write     # sigstore OIDC, for provenance
       attestations: write # actions/attest-build-provenance
     steps:
@@ -41,7 +43,7 @@ jobs:
       # this scheme and have been withdrawn.
       - name: Validate the tag is a release version
         env:
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ github.ref_name }}
         run: |
           if [[ ! "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
             echo "::error::Tag '$TAG' is not a release version. Expected vX.Y.Z," \
@@ -50,9 +52,34 @@ jobs:
           fi
           echo "Building $TAG"
 
+      # Before the build, so a version without a CHANGELOG section stops here.
+      - name: Take the release notes from the CHANGELOG
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          notes="${RUNNER_TEMP:?}/notes.md"
+          # Wrapped lines are joined: GitHub shows a line break in release notes
+          # as a line break.
+          awk -v heading="## [${TAG#v}] - " '
+            function flush() { if (text != "") print text; text = "" }
+            /^## /      { flush(); inside = index($0, heading) == 1; next }
+            !inside     { next }
+            /^$/        { flush(); if (seen) print ""; next }
+                        { seen = 1 }
+            /^(#| *- )/ { flush(); text = $0; next }
+                        { sub(/^ +/, ""); text = text == "" ? $0 : text " " $0 }
+            END         { flush() }
+          ' CHANGELOG.md > "$notes"
+          if ! grep -q '[^[:space:]]' "$notes"; then
+            echo "::error::CHANGELOG.md has no section, or an empty one, for ${TAG#v}."
+            exit 1
+          fi
+          cat "$notes"
+
       - name: Build binaries
         env:
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ github.ref_name }}
           CGO_ENABLED: "0"
         run: |
           set -euo pipefail
@@ -113,7 +140,7 @@ jobs:
       # first use, and "downloaded it over TLS" is not integrity.
       - name: Generate checksums
         env:
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/dist"
@@ -147,8 +174,12 @@ jobs:
         with:
           subject-path: ${{ runner.temp }}/dist/mkcert-*
 
-      - name: Upload release assets
+      # Last, and with every file in the one command: gh uploads them to a draft
+      # and publishes it only when all are there.
+      - name: Publish the release with its files
         env:
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ github.ref_name }}
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$TAG" "$RUNNER_TEMP"/dist/* --clobber --repo "$GITHUB_REPOSITORY"
+        run: |
+          gh release create "$TAG" "$RUNNER_TEMP"/dist/* --verify-tag \
+            --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md" --repo "$GITHUB_REPOSITORY"
