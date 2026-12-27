@@ -202,6 +202,12 @@ func TestCSRCommonNameFallback(t *testing.T) {
 			}
 		})
 	}
+	t.Run("a URL with a forbidden character", func(t *testing.T) {
+		cert, out := signCSR(t, m, &x509.CertificateRequest{Subject: pkix.Name{CommonName: "https://a.test/?q=a|b"}})
+		if len(cert.URIs) != 0 || !strings.Contains(out, "not allowed in a URL") {
+			t.Errorf("URIs = %v, want none and the reason, output %q", cert.URIs, out)
+		}
+	})
 	t.Run("a requested SAN wins", func(t *testing.T) {
 		cert, _ := signCSR(t, m, &x509.CertificateRequest{
 			Subject: pkix.Name{CommonName: "ignored.test"}, DNSNames: []string{"asked.test"}})

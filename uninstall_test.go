@@ -61,7 +61,8 @@ func TestInstallAloneOnlyInstalls(t *testing.T) {
 }
 
 // RFC 5280 wants a URL as RFC 3986 defines it, which has none of these four
-// characters. They used to go into the certificate as they were.
+// characters. In a query or a host they used to go into the certificate as they
+// were.
 func TestURLWithForbiddenCharactersIsRefused(t *testing.T) {
 	for _, name := range []string{`https://a.test/?q="b"`, "https://a.test/<", "https://a.test/?q=>", "https://a.test/?q=a|b"} {
 		if got, err := normalizeName(name); err == nil || !strings.Contains(err.Error(), "not allowed in a URL") {
@@ -110,8 +111,8 @@ func TestUninstallWithoutACAMakesNothing(t *testing.T) {
 // -uninstall used to ignore a name and to uninstall the CA, so that no
 // certificate was trusted any more, instead of the one that was meant.
 func TestUninstallRefusesNames(t *testing.T) {
-	m := newTestCA(t, &mkcert{})
-	out, code := runMkcert(t, m.CAROOT, "-uninstall", "a.test")
+	// Without a CA, a refusal that comes too late gives another error first.
+	out, code := runMkcert(t, t.TempDir(), "-uninstall", "a.test")
 	if code != 1 || !strings.Contains(out, "ERROR: -uninstall takes no names") {
 		t.Errorf("exit code %d, output %q", code, out)
 	}

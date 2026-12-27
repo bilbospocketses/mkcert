@@ -196,7 +196,7 @@ func main() {
 		log.Fatalln("ERROR: you can't set -install and -uninstall at the same time")
 	}
 	if *uninstallFlag && flag.NArg() != 0 {
-		log.Fatalln("ERROR: -uninstall takes no names, because it removes the local CA and not a certificate; nothing was uninstalled")
+		log.Fatalln("ERROR: -uninstall takes no names, because it uninstalls the local CA and not a certificate; nothing was uninstalled")
 	}
 	if *ecdsaFlag && *rsaFlag || *ecdsaFlag && *mldsaFlag || *rsaFlag && *mldsaFlag {
 		log.Fatalln("ERROR: you can only set one of -ecdsa, -rsa and -mldsa")
