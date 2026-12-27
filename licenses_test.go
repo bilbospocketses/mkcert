@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"unicode"
 )
 
 // words returns the text of a file with every run of white space as one space,
@@ -94,6 +95,9 @@ func TestTheNoticesNameEveryPart(t *testing.T) {
 	}
 	if !strings.Contains(notices, "| Go standard library and runtime | "+toolchain[1]+" |") {
 		t.Errorf("THIRD-PARTY-NOTICES.md is not for Go %s: look for new notices of others in its library", toolchain[1])
+	}
+	if !strings.Contains(notices, "data files of Unicode "+unicode.Version+" ") || !strings.Contains(notices, "UNICODE LICENSE V3") {
+		t.Errorf("THIRD-PARTY-NOTICES.md does not name the data of Unicode %s with its license", unicode.Version)
 	}
 }
 
