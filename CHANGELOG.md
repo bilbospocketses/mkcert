@@ -50,6 +50,13 @@ changes; the original history is unchanged beneath them.
 - With a Java that does not speak English and whose store does not hold the CA,
   `-uninstall` no longer ends with an error there. It used to leave the CA in the
   system store, which comes after Java's.
+- When the CA cannot be removed from Java's store or from a browser's, `-uninstall`
+  now names that store and goes on with the others, the system store included. It
+  used to stop there. It still ends with an error, now after all the stores.
+- `-uninstall` now names a browser profile that it may not open. It used to pass
+  over it without a word.
+- Without `certutil`, `-uninstall` now says so also on a Linux whose package manager
+  mkcert does not know. It used to say nothing about the browsers' stores.
 - When Java's trust store cannot be read, mkcert no longer adds that the CA is not
   installed there, because it does not know.
 - With a `JAVA_HOME` that has `keytool` but no `cacerts` file, `-install` no longer

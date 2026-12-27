@@ -6,6 +6,8 @@ package main
 
 import (
 	"bytes"
+	"errors"
+	"io/fs"
 	"log"
 	"os"
 	"os/exec"
@@ -133,8 +135,9 @@ func (m *mkcert) installNSS() bool {
 }
 
 // uninstallNSS returns the number of stores there are, of those it removed the
-// CA from, and of those it could not look in, which it names.
-func (m *mkcert) uninstallNSS() (found, removed, unread int) {
+// CA from, of those it could not look in, and of those it could not remove the
+// CA from. It names the stores of the last two.
+func (m *mkcert) uninstallNSS() (found, removed, unread, failed int) {
 	found = m.forEachNSSProfile(func(profile string) {
 		// Not -V, which also fails for a CA that is there and has expired.
 		out, err := exec.Command(certutilPath, "-L", "-d", profile, "-n", m.caUniqueName()).CombinedOutput()
@@ -148,10 +151,18 @@ func (m *mkcert) uninstallNSS() (found, removed, unread int) {
 		}
 		cmd := exec.Command(certutilPath, "-D", "-d", profile, "-n", m.caUniqueName())
 		out, err = execCertutil(cmd)
-		fatalIfCmdErr(err, "certutil -D -d "+profile, out)
+		if err != nil {
+			failed++
+			log.Printf("Warning: could not remove the CA from %s, so it may still be there: %s ⚠️\n%s", profile, err, out)
+			return
+		}
 		removed++
 	})
-	return found, removed, unread
+	_, refused := nssStores()
+	for _, profile := range refused {
+		log.Printf("Warning: could not look for the CA in %s, so it may still be there: %s ⚠️", profile.path, profile.err)
+	}
+	return found + len(refused), removed, unread + len(refused), failed
 }
 
 // execCertutil will execute a "certutil" command and if needed re-execute
@@ -167,24 +178,58 @@ func execCertutil(cmd *exec.Cmd) ([]byte, error) {
 	return out, err
 }
 
+// statFile is a package variable so that tests can refuse a folder on every
+// system, and to root as well.
+var statFile = os.Stat
+
 func (m *mkcert) forEachNSSProfile(f func(profile string)) (found int) {
-	var profiles []string
-	profiles = append(profiles, nssDBs...)
+	stores, _ := nssStores()
+	for _, store := range stores {
+		f(store)
+	}
+	return len(stores)
+}
+
+// refusedProfile is a folder that may have an NSS store, but could not be looked
+// at.
+type refusedProfile struct {
+	path string
+	err  error
+}
+
+// nssStores returns the NSS stores there are, as certutil's -d takes them.
+func nssStores() (stores []string, refused []refusedProfile) {
+	profiles := slices.Clone(nssDBs)
 	for _, ff := range FirefoxProfiles {
 		pp, _ := filepath.Glob(ff)
 		profiles = append(profiles, pp...)
 	}
 	for _, profile := range profiles {
-		if stat, err := os.Stat(profile); err != nil || !stat.IsDir() {
-			continue
-		}
-		if pathExists(filepath.Join(profile, "cert9.db")) {
-			f("sql:" + profile)
-			found++
-		} else if pathExists(filepath.Join(profile, "cert8.db")) {
-			f("dbm:" + profile)
-			found++
+		store, err := nssStoreIn(profile)
+		if store != "" {
+			stores = append(stores, store)
+		} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			refused = append(refused, refusedProfile{profile, err})
 		}
 	}
-	return
+	return stores, refused
+}
+
+// nssStoreIn returns the store in the folder profile, or else why there is none.
+func nssStoreIn(profile string) (store string, err error) {
+	if stat, err := statFile(profile); err != nil || !stat.IsDir() {
+		return "", err
+	}
+	_, err9 := statFile(filepath.Join(profile, "cert9.db"))
+	if err9 == nil {
+		return "sql:" + profile, nil
+	}
+	_, err8 := statFile(filepath.Join(profile, "cert8.db"))
+	if err8 == nil {
+		return "dbm:" + profile, nil
+	}
+	if !errors.Is(err9, fs.ErrNotExist) {
+		return "", err9
+	}
+	return "", err8
 }

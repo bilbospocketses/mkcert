@@ -148,13 +148,7 @@ func TestUninstallSaysWhatItDidInTheNSSStores(t *testing.T) {
 			firefoxPaths = []string{t.TempDir()}
 		}
 		for _, holds := range c.stores {
-			profile := t.TempDir()
-			for file, content := range map[string]string{"cert9.db": "", "holds": holds} {
-				if err := os.WriteFile(filepath.Join(profile, file), []byte(content), 0600); err != nil {
-					t.Fatal(err)
-				}
-			}
-			FirefoxProfiles = append(FirefoxProfiles, profile)
+			FirefoxProfiles = append(FirefoxProfiles, fakeProfile(t, holds))
 		}
 		out := captureLog(t, m.uninstall)
 		for _, text := range []string{removed, partly, absent, unknown} {
@@ -184,9 +178,175 @@ func TestUninstallSaysWhatItDidInTheNSSStores(t *testing.T) {
 	}
 }
 
+// A removal that failed in Java's store or a browser's ended -uninstall there.
+// The CA stayed in every store after it, the system's included, without a word.
+func TestUninstallGoesOnAfterAFailedRemoval(t *testing.T) {
+	java := "The local CA is now uninstalled from Java's trust store!"
+	system := "The local CA is now uninstalled from the system trust store(s)!"
+	all := "The local CA is now uninstalled from the " + NSSBrowsers + " trust store(s)!"
+	partly := "The local CA is now uninstalled from the " + NSSBrowsers + " trust store(s) that could be read."
+	some := "The local CA is now uninstalled from some of the " + NSSBrowsers + " trust stores, but not from all."
+	const javaFailed = "Warning: could not remove the CA from Java's trust store, so it may still be there: "
+	const javaSays = "Keystore file does not exist"
+	const nssFailed = "Warning: could not remove the CA from sql:"
+	const nssSays = "SEC_ERROR_IO"
+	const last = "ERROR: at least one removal failed, so the CA may still be trusted. Look at the warnings above."
+	m := newTestCA(t, &mkcert{})
+	for _, c := range []struct {
+		name  string
+		nss   []string // what each profile's store holds: see fakeCertutil
+		java  string   // what Java's store holds: see fakeKeytool
+		after []string // what each profile's store holds in the end
+		want  []string // besides the system store, which is always reached
+	}{
+		{"nothing fails", []string{"valid"}, "valid", []string{"absent"}, []string{all, java}},
+		{"a store that cannot be read", []string{"damaged", "valid"}, "valid", []string{"damaged", "absent"}, []string{partly, java}},
+		{"Java", []string{"valid"}, "gone", []string{"absent"}, []string{all, javaFailed, javaSays, last}},
+		{"the first browser store", []string{"stuck", "valid"}, "valid", []string{"stuck", "absent"}, []string{nssFailed, nssSays, some, java, last}},
+		{"the only browser store", []string{"stuck"}, "valid", []string{"stuck"}, []string{nssFailed, nssSays, java, last}},
+		{"one, and one cannot be read", []string{"stuck", "damaged", "valid"}, "valid", []string{"stuck", "damaged", "absent"}, []string{nssFailed, nssSays, some, java, last}},
+	} {
+		var profiles []string
+		for _, holds := range c.nss {
+			profiles = append(profiles, fakeProfile(t, holds))
+		}
+		cmd := exec.Command(os.Args[0], "-uninstall")
+		cmd.Env = append(os.Environ(), mainEnv+"=1", certutilEnv+"=1", nssEnv+"="+strings.Join(profiles, string(filepath.ListSeparator)),
+			"TRUST_STORES=nss,java,system", "CAROOT="+m.CAROOT, "JAVA_HOME="+fakeJavaHome(t, c.java))
+		output, _ := cmd.CombinedOutput()
+		out, code := strings.TrimSpace(string(output)), cmd.ProcessState.ExitCode()
+
+		failed := slices.Contains(c.want, last)
+		if want := map[bool]int{false: 0, true: 1}[failed]; code != want {
+			t.Errorf("%s: exit code %d, want %d: %q", c.name, code, want, out)
+		}
+		if strings.HasSuffix(out, last) != failed {
+			t.Errorf("%s: the last line tells of a failed removal = %v, want %v: %q", c.name, !failed, failed, out)
+		}
+		if !strings.Contains(out, system) {
+			t.Errorf("%s: the system store was not reached: %q", c.name, out)
+		}
+		if strings.Contains(out, "was not installed") {
+			t.Errorf("%s: said that a store never had the CA: %q", c.name, out)
+		}
+		for _, text := range []string{all, partly, some, java, javaFailed, javaSays, nssFailed, nssSays, last} {
+			if got, want := strings.Contains(out, text), slices.Contains(c.want, text); got != want {
+				t.Errorf("%s: said %q = %v, want %v: %q", c.name, text, got, want, out)
+			}
+		}
+		for i, profile := range profiles {
+			if holds, err := os.ReadFile(filepath.Join(profile, "holds")); err != nil || string(holds) != c.after[i] {
+				t.Errorf("%s: store %d holds %q in the end, want %q (%v)", c.name, i, holds, c.after[i], err)
+			}
+			if named := strings.Contains(out, nssFailed+profile); named != (c.nss[i] == "stuck") {
+				t.Errorf("%s: store %d (%s) named as failed = %v: %q", c.name, i, c.nss[i], named, out)
+			}
+		}
+	}
+}
+
+// -uninstall passed over a profile that it may not enter, without a word.
+func TestUninstallNamesAProfileItMayNotEnter(t *testing.T) {
+	dbs, paths, profiles, browsers := nssDBs, firefoxPaths, FirefoxProfiles, NSSBrowsers
+	certutil, path, stat := hasCertutil, certutilPath, statFile
+	defer func() {
+		nssDBs, firefoxPaths, FirefoxProfiles, NSSBrowsers = dbs, paths, profiles, browsers
+		hasCertutil, certutilPath, statFile = certutil, path, stat
+	}()
+	t.Setenv("TRUST_STORES", "nss")
+	t.Setenv(certutilEnv, "1")
+	NSSBrowsers, firefoxPaths = "test browser", nil
+	hasCertutil, certutilPath = true, os.Args[0]
+	m := newTestCA(t, &mkcert{})
+
+	const all = "The local CA is now uninstalled from the test browser trust store(s)!"
+	const partly = "The local CA is now uninstalled from the test browser trust store(s) that could be read."
+	const absent = "Note: the local CA was not installed in the test browser trust store(s)."
+	locked, valid, none := fakeProfile(t, "valid"), "valid", "absent"
+	for _, c := range []struct {
+		name    string
+		refused string // the first path that may not be looked at
+		beside  string // what another profile's store holds, if there is one
+		want    string
+	}{
+		{"alone", filepath.Join(locked, "cert9.db"), "", ""},
+		{"beside one with the CA", filepath.Join(locked, "cert9.db"), valid, partly},
+		{"beside one without the CA", filepath.Join(locked, "cert9.db"), none, ""},
+		{"below a locked folder", locked, "", ""},
+	} {
+		statFile = func(name string) (os.FileInfo, error) {
+			if strings.HasPrefix(name, c.refused) {
+				return nil, &os.PathError{Op: "stat", Path: name, Err: os.ErrPermission}
+			}
+			return stat(name)
+		}
+		nssDBs, FirefoxProfiles = nil, []string{locked}
+		if c.beside != "" {
+			FirefoxProfiles = append(FirefoxProfiles, fakeProfile(t, c.beside))
+		} else if nssAvailable() {
+			t.Errorf("%s: -install and a plain run now take it for a browser", c.name)
+		}
+		out := captureLog(t, m.uninstall)
+		if want := "Warning: could not look for the CA in " + locked + ", so it may still be there: "; strings.Count(out, want) != 1 || !strings.Contains(out, os.ErrPermission.Error()) {
+			t.Errorf("%s: no %q with the reason: %q", c.name, want, out)
+		}
+		for _, text := range []string{all, partly, absent} {
+			if got, want := strings.Contains(out, text), text == c.want; got != want {
+				t.Errorf("%s: said %q = %v, want %v: %q", c.name, text, got, want, out)
+			}
+		}
+	}
+}
+
+// With no certutil and no package manager that mkcert knows, -uninstall said
+// nothing of the browsers' stores.
+func TestUninstallWithoutCertutilSaysSo(t *testing.T) {
+	dbs, paths, profiles, browsers := nssDBs, firefoxPaths, FirefoxProfiles, NSSBrowsers
+	certutil, help, uses := hasCertutil, CertutilInstallHelp, nssUsesSystemStore
+	defer func() {
+		nssDBs, firefoxPaths, FirefoxProfiles, NSSBrowsers = dbs, paths, profiles, browsers
+		hasCertutil, CertutilInstallHelp, nssUsesSystemStore = certutil, help, uses
+	}()
+	t.Setenv("TRUST_STORES", "nss")
+	NSSBrowsers, hasCertutil = "test browser", false
+	nssDBs, firefoxPaths, FirefoxProfiles = []string{fakeProfile(t, "valid")}, nil, nil
+
+	const warning = `Warning: "certutil" is not available, so the CA can't be automatically uninstalled from test browser`
+	const hint = `You can install "certutil" with "get certutil"`
+	for _, c := range []struct {
+		name          string
+		help          string
+		system        bool // the browsers use the system store, as on Windows
+		warning, hint bool
+	}{
+		{"a known package manager", "get certutil", false, true, true},
+		{"no known package manager", "", false, true, false},
+		{"Windows", "", true, false, false},
+	} {
+		CertutilInstallHelp, nssUsesSystemStore = c.help, c.system
+		out := captureLog(t, (&mkcert{}).uninstall)
+		if strings.Contains(out, warning) != c.warning || strings.Contains(out, hint) != c.hint || strings.Contains(out, "You can install") != c.hint {
+			t.Errorf("%s: %q", c.name, out)
+		}
+	}
+}
+
+// fakeProfile makes a browser profile for fakeCertutil.
+func fakeProfile(t *testing.T, holds string) string {
+	t.Helper()
+	profile := t.TempDir()
+	for file, content := range map[string]string{"cert9.db": "", "holds": holds} {
+		if err := os.WriteFile(filepath.Join(profile, file), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return profile
+}
+
 // fakeCertutil answers as certutil does for a store whose folder has a file
 // "holds" that says what is in it: a "valid" CA, an "expired" one, none
-// ("absent"), one with an "odd" name, or nothing that can be read ("damaged").
+// ("absent"), one with an "odd" name, one that cannot be removed ("stuck"), or
+// nothing that can be read ("damaged").
 func fakeCertutil(args []string) (exitCode int) {
 	i := slices.Index(args, "-d")
 	file := filepath.Join(strings.TrimPrefix(args[i+1], "sql:"), "holds")
@@ -197,6 +357,8 @@ func fakeCertutil(args []string) (exitCode int) {
 	switch op := args[0]; {
 	case string(holds) == "damaged":
 		fmt.Fprintln(os.Stderr, "certutil: function failed: SEC_ERROR_BAD_DATABASE: security library: bad database.")
+	case string(holds) == "stuck" && op == "-D":
+		fmt.Fprintln(os.Stderr, "certutil: could not delete the CA: SEC_ERROR_IO: An I/O error occurred.")
 	case string(holds) == "absent" && op == "-L":
 		fmt.Fprintln(os.Stderr, "certutil: Could not find cert: the CA\n: PR_FILE_NOT_FOUND_ERROR: File not found")
 	case string(holds) == "absent":

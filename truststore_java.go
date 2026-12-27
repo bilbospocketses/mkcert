@@ -108,8 +108,9 @@ func (m *mkcert) installJava() {
 	fatalIfCmdErr(err, "keytool -importcert", out)
 }
 
-// uninstallJava reports whether the CA was there to remove.
-func (m *mkcert) uninstallJava() bool {
+// uninstallJava reports whether it removed the CA, and whether it failed to,
+// which it says itself. With neither, the CA was not there.
+func (m *mkcert) uninstallJava() (removed, failed bool) {
 	args := []string{
 		"-delete",
 		"-alias", m.caUniqueName(),
@@ -120,10 +121,13 @@ func (m *mkcert) uninstallJava() bool {
 	out, err := execKeytool(exec.Command(keytoolPath, args...))
 	// "Keystore file does not exist" is another answer, and an error.
 	if err != nil && bytes.Contains(out, []byte("Alias <")) && bytes.Contains(out, []byte("> does not exist")) {
-		return false
+		return false, false
 	}
-	fatalIfCmdErr(err, "keytool -delete", out)
-	return true
+	if err != nil {
+		log.Printf("Warning: could not remove the CA from Java's trust store, so it may still be there: %s ⚠️\n%s", err, out)
+		return false, true
+	}
+	return true, false
 }
 
 // execKeytool will execute a "keytool" command and if needed re-execute

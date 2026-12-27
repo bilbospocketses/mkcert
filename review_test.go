@@ -313,6 +313,10 @@ const keytoolAbsentEnv = "MKCERT_TEST_KEYTOOL_ABSENT"
 // certutilEnv makes this test binary a certutil: see fakeCertutil.
 const certutilEnv = "MKCERT_TEST_RUN_CERTUTIL"
 
+// nssEnv is the list of the only browser profiles that mkcert then has. Its
+// certutil is this test binary, so certutilEnv has to be set as well.
+const nssEnv = "MKCERT_TEST_NSS_PROFILES"
+
 func TestMain(m *testing.M) {
 	if strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe") == "keytool" {
 		os.Exit(fakeKeytool(os.Args[1:]))
@@ -331,6 +335,11 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	}
 	if os.Getenv(mainEnv) != "" {
+		uninstallSystem = func(*mkcert) bool { return true } // never the real store
+		if profiles := os.Getenv(nssEnv); profiles != "" {
+			nssDBs, firefoxPaths, FirefoxProfiles = nil, nil, filepath.SplitList(profiles)
+			hasCertutil, certutilPath = true, os.Args[0]
+		}
 		main()
 		os.Exit(0)
 	}
