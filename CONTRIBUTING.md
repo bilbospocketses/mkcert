@@ -70,6 +70,13 @@ release with all of them attached. Its notes are the version's section of
 release: run the failed job again, or fix the cause and use the next version,
 because a `v*` tag is never moved or deleted.
 
+To test the files before the tag, start the workflow by hand:
+`gh workflow run release.yml -f version=vX.Y.Z`. It builds the head of `master`,
+with the version's section in `CHANGELOG.md` there already, and keeps the files
+for 14 days as the artifact `mkcert-<version>-<commit>`. It publishes and attests
+nothing. A tag on that same commit then gives the same files, byte for byte:
+compare the two checksum files.
+
 ## Reporting bugs
 
 Open an issue with the OS and version, `mkcert -version`, the exact command,
