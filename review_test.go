@@ -14,6 +14,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"fmt"
 	"log"
 	"net"
 	"os"
@@ -306,14 +307,39 @@ const mainEnv = "MKCERT_TEST_RUN_MAIN"
 // the file that gets the arguments, one per line.
 const keytoolEnv = "MKCERT_TEST_RUN_KEYTOOL"
 
+// keytoolAbsentEnv makes that keytool answer that the store has no such alias.
+const keytoolAbsentEnv = "MKCERT_TEST_KEYTOOL_ABSENT"
+
+// certutilEnv makes this test binary a certutil: see fakeCertutil.
+const certutilEnv = "MKCERT_TEST_RUN_CERTUTIL"
+
+// nssEnv is the list of the only browser profiles that mkcert then has. Its
+// certutil is this test binary, so certutilEnv has to be set as well.
+const nssEnv = "MKCERT_TEST_NSS_PROFILES"
+
 func TestMain(m *testing.M) {
+	if strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe") == "keytool" {
+		os.Exit(fakeKeytool(os.Args[1:]))
+	}
+	if os.Getenv(certutilEnv) != "" && len(os.Args) > 2 && os.Args[2] == "-d" {
+		os.Exit(fakeCertutil(os.Args[1:]))
+	}
 	if path := os.Getenv(keytoolEnv); path != "" {
 		if err := os.WriteFile(path, []byte(strings.Join(os.Args[1:], "\n")+"\n"), 0600); err != nil {
 			log.Fatalln(err)
 		}
+		if os.Getenv(keytoolAbsentEnv) != "" {
+			fmt.Println("keytool error: java.lang.Exception: Alias <the CA> does not exist")
+			os.Exit(1)
+		}
 		os.Exit(0)
 	}
 	if os.Getenv(mainEnv) != "" {
+		uninstallSystem = func(*mkcert) bool { return true } // never the real store
+		if profiles := os.Getenv(nssEnv); profiles != "" {
+			nssDBs, firefoxPaths, FirefoxProfiles = nil, nil, filepath.SplitList(profiles)
+			hasCertutil, certutilPath = true, os.Args[0]
+		}
 		main()
 		os.Exit(0)
 	}

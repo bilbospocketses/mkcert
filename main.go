@@ -106,6 +106,9 @@ const advancedUsage = `Advanced options:
 	-version
 	    Print the version of mkcert.
 
+	-licenses
+	    Print the license of mkcert and those of the parts by others in it.
+
 	$CAROOT (environment variable)
 	    Set the CA certificate and key storage location. (This allows
 	    maintaining multiple local CAs in parallel.)
@@ -146,6 +149,7 @@ func main() {
 		keyFileFlag   = flag.String("key-file", "", "")
 		p12FileFlag   = flag.String("p12-file", "", "")
 		versionFlag   = flag.Bool("version", false, "")
+		licensesFlag  = flag.Bool("licenses", false, "")
 
 		daysFlag            = flag.Int("days", 0, "")
 		nameConstraintsFlag = flag.String("name-constraints", "", "")
@@ -161,7 +165,7 @@ func main() {
 		fmt.Print(advancedUsage)
 		return
 	}
-	if *csrFlag != "" && (*uninstallFlag || *carootFlag || *versionFlag || *pkcs12Flag || *ecdsaFlag || *rsaFlag || *mldsaFlag ||
+	if *csrFlag != "" && (*uninstallFlag || *carootFlag || *versionFlag || *licensesFlag || *pkcs12Flag || *ecdsaFlag || *rsaFlag || *mldsaFlag ||
 		*clientFlag || *keyFileFlag != "" || *p12FileFlag != "") {
 		log.Fatalln("ERROR: can only combine -csr with -install, -cert-file, -days, -name-constraints and -ca-name")
 	}
@@ -175,6 +179,10 @@ func main() {
 			return
 		}
 		fmt.Println("(unknown)")
+		return
+	}
+	if *licensesFlag {
+		fmt.Printf("%s\n%s", licenseText, thirdPartyNotices)
 		return
 	}
 	if *carootFlag {
@@ -273,9 +281,11 @@ func (m *mkcert) Run(args []string) {
 			warning = true
 			log.Printf("Note: the local CA is not installed in the %s trust store.", NSSBrowsers)
 		}
-		if storeEnabled("java") && hasJava && !m.checkJava() {
-			warning = true
-			log.Println("Note: the local CA is not installed in the Java trust store.")
+		if storeEnabled("java") && hasJava {
+			if installed, warned := m.checkJava(); !installed && !warned {
+				warning = true
+				log.Println("Note: the local CA is not installed in the Java trust store.")
+			}
 		}
 		if warning {
 			log.Println("Run \"mkcert -install\" for certificates to be trusted automatically ⚠️")
@@ -382,7 +392,7 @@ func (m *mkcert) install() {
 		}
 	}
 	if storeEnabled("java") && hasJava {
-		if m.checkJava() {
+		if installed, _ := m.checkJava(); installed {
 			log.Println("The local CA is already installed in Java's trust store! 👍")
 		} else {
 			if !hasKeytool {
@@ -398,17 +408,37 @@ func (m *mkcert) install() {
 	log.Print("")
 }
 
+// uninstallSystem removes the CA from the system store. It is a package variable
+// so that no test has to touch the real one.
+var uninstallSystem = (*mkcert).uninstallPlatform
+
+// uninstall goes through all the stores, also after a removal that failed, and
+// only then ends mkcert with an error for it.
 func (m *mkcert) uninstall() {
-	if storeEnabled("nss") && nssAvailable() {
+	anyFailed := false
+	_, refused := nssStores() // nssAvailable does not count these
+	if storeEnabled("nss") && (nssAvailable() || len(refused) > 0) {
 		if hasCertutil {
-			if m.uninstallNSS() > 0 {
+			found, removed, unread, failed := m.uninstallNSS()
+			anyFailed = failed > 0
+			if removed > 0 && failed > 0 {
+				log.Printf("The local CA is now uninstalled from some of the %s trust stores, but not from all. Look at the warnings above.", NSSBrowsers)
+			} else if removed > 0 && unread > 0 {
+				log.Printf("The local CA is now uninstalled from the %s trust store(s) that could be read. Look at the warning above for the others.", NSSBrowsers)
+			} else if removed > 0 {
 				log.Printf("The local CA is now uninstalled from the %s trust store(s)! 👋", NSSBrowsers)
+			} else if found > 0 && unread == 0 && failed == 0 {
+				log.Printf("Note: the local CA was not installed in the %s trust store(s).", NSSBrowsers)
+			}
+			if found > 0 {
 				log.Print("")
 			}
-		} else if CertutilInstallHelp != "" {
+		} else if !nssUsesSystemStore {
 			log.Print("")
 			log.Printf(`Warning: "certutil" is not available, so the CA can't be automatically uninstalled from %s (if it was ever installed)! ⚠️`, NSSBrowsers)
-			log.Printf(`You can install "certutil" with "%s" and re-run "mkcert -uninstall" 👈`, CertutilInstallHelp)
+			if CertutilInstallHelp != "" {
+				log.Printf(`You can install "certutil" with "%s" and re-run "mkcert -uninstall" 👈`, CertutilInstallHelp)
+			}
 			log.Print("")
 		}
 	}
@@ -422,14 +452,22 @@ func (m *mkcert) uninstall() {
 			log.Printf(`Warning: there is no "cacerts" file in JAVA_HOME (%s), so the CA can't be uninstalled from Java's trust store (if it was ever installed)! ⚠️`, javaHome)
 			log.Print("")
 		} else {
-			m.uninstallJava()
-			log.Print("The local CA is now uninstalled from Java's trust store! 👋")
+			if removed, failed := m.uninstallJava(); removed {
+				log.Print("The local CA is now uninstalled from Java's trust store! 👋")
+			} else if failed {
+				anyFailed = true
+			} else {
+				log.Print("Note: the local CA was not installed in Java's trust store.")
+			}
 			log.Print("")
 		}
 	}
-	if storeEnabled("system") && m.uninstallPlatform() {
+	if storeEnabled("system") && uninstallSystem(m) {
 		log.Print("The local CA is now uninstalled from the system trust store(s)! 👋")
 		log.Print("")
+	}
+	if anyFailed {
+		log.Fatalln("ERROR: at least one removal failed, so the CA may still be trusted. Look at the warnings above.")
 	}
 }
 

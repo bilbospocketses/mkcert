@@ -130,7 +130,7 @@ To use only some of the stores, set the `TRUST_STORES` environment variable to a
 mkcert -uninstall
 ```
 
-This takes the CA in the [CA folder](#changing-the-location-of-the-ca-files) out of the trust stores. If that folder holds no CA, it ends with an error and changes nothing. It leaves behind:
+This takes the CA in the [CA folder](#changing-the-location-of-the-ca-files) out of the trust stores. If that folder holds no CA, it ends with an error and changes nothing. If it cannot remove the CA from a browser's store or from Java's, it goes on with the others and ends with an error. It leaves behind:
 
 * the CA itself, `rootCA.pem` and `rootCA-key.pem`, in the folder that `mkcert -CAROOT` prints
 * the certificates you made with it
@@ -200,6 +200,9 @@ This takes the CA in the [CA folder](#changing-the-location-of-the-ca-files) out
 
 	-version
 	    Print the version of mkcert.
+
+	-licenses
+	    Print the license of mkcert and those of the parts by others in it.
 ```
 
 > **Note:** You _must_ place these options before the domain names list.

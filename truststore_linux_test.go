@@ -35,6 +35,25 @@ func TestXDGBrowserStoresAreSearched(t *testing.T) {
 	}
 }
 
+// On a Linux whose system store mkcert does not know, -install says so and
+// -uninstall said nothing.
+func TestUninstallOnAnUnsupportedLinuxSaysSo(t *testing.T) {
+	command := SystemTrustCommand
+	defer func() { SystemTrustCommand = command }()
+	SystemTrustCommand = nil
+	m := newTestCA(t, &mkcert{})
+	for stores, want := range map[string]int{"system": 1, "none": 0} {
+		t.Setenv("TRUST_STORES", stores)
+		out := captureLog(t, m.uninstall)
+		if got := strings.Count(out, "Warning: the system store is not yet supported on this Linux"); got != want {
+			t.Errorf("%s: warned %d times, want %d: %q", stores, got, want, out)
+		}
+		if strings.Contains(out, "now uninstalled") {
+			t.Errorf("%s: %q", stores, out)
+		}
+	}
+}
+
 // On a system with dnf and no yum command, mkcert said that the browsers are
 // not supported instead of naming the package with certutil.
 func TestCertutilHintKnowsDnf(t *testing.T) {

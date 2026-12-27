@@ -18,6 +18,12 @@ changes; the original history is unchanged beneath them.
 
 ## [Unreleased]
 
+### Added
+
+- `-licenses` prints mkcert's license and the licenses of the parts by others in the
+  binary: Go, its modules, and what those contain from other authors. The list is in
+  `THIRD-PARTY-NOTICES.md`.
+
 ### Changed
 
 - `-uninstall`, `-CAROOT` and `-version` together with `-csr` are now refused. They
@@ -34,6 +40,25 @@ changes; the original history is unchanged beneath them.
   the folder it looked in and ends with an error, because nothing was uninstalled.
 - `-uninstall` reports each kind of trust store it looked in, Java's included, and
   no longer reports the browsers' stores when it found none.
+- `-uninstall` now also removes an expired CA from the browsers' stores. It used to
+  leave it there and report it as uninstalled. It names each store that it could
+  not read.
+- `-uninstall` now says when the CA was not in the browsers' stores or in Java's. It
+  used to report it as uninstalled there.
+- On a Linux whose system store mkcert does not support, `-uninstall` now says so.
+  It used to say nothing.
+- With a Java that does not speak English and whose store does not hold the CA,
+  `-uninstall` no longer ends with an error there. It used to leave the CA in the
+  system store, which comes after Java's.
+- When the CA cannot be removed from Java's store or from a browser's, `-uninstall`
+  now names that store and goes on with the others, the system store included. It
+  used to stop there. It still ends with an error, now after all the stores.
+- `-uninstall` now names a browser profile that it may not open. It used to pass
+  over it without a word.
+- Without `certutil`, `-uninstall` now says so also on a Linux whose package manager
+  mkcert does not know. It used to say nothing about the browsers' stores.
+- When Java's trust store cannot be read, mkcert no longer adds that the CA is not
+  installed there, because it does not know.
 - With a `JAVA_HOME` that has `keytool` but no `cacerts` file, `-install` no longer
   ends with an error. `-install` and `-uninstall` say so and go on to the next store.
 - On a Linux with `dnf` and no `yum` command, `-install` now names the package that

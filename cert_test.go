@@ -164,8 +164,12 @@ func TestCheckJavaReturnsFalseWhenKeytoolFails(t *testing.T) {
 	}
 
 	m := &mkcert{caCert: &x509.Certificate{Raw: []byte("not a real certificate")}}
-	if m.checkJava() {
+	installed, warned := m.checkJava()
+	if installed {
 		t.Error("checkJava reported the CA as installed despite keytool failing")
+	}
+	if !warned {
+		t.Error("checkJava did not report that the state is unknown")
 	}
 	if !called {
 		t.Error("checkJava did not ask keytool")
