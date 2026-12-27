@@ -61,9 +61,11 @@ var runKeytool = func(args ...string) ([]byte, error) {
 	return exec.Command(keytoolPath, args...).CombinedOutput()
 }
 
-func (m *mkcert) checkJava() bool {
+// checkJava reports whether the CA is in Java's trust store. If the store could
+// not be read, it says so itself and returns warned, and installed means nothing.
+func (m *mkcert) checkJava() (installed, warned bool) {
 	if !hasKeytool {
-		return false
+		return false, false
 	}
 
 	// exists returns true if the given x509.Certificate's fingerprint
@@ -82,7 +84,7 @@ func (m *mkcert) checkJava() bool {
 		// fatal here let a broken or partial JDK on the host abort certificate
 		// generation entirely.
 		log.Printf(`Warning: could not read Java's trust store with "keytool -list", so its state is unknown: %s ⚠️`, err)
-		return false
+		return false, true
 	}
 	// keytool outputs SHA1 and SHA256 (Java 9+) certificates in uppercase hex
 	// with each octet pair delimitated by ":". Drop them from the keytool output
@@ -90,7 +92,7 @@ func (m *mkcert) checkJava() bool {
 
 	// pre-Java 9 uses SHA1 fingerprints
 	s1, s256 := sha1.New(), sha256.New()
-	return exists(m.caCert, s1, keytoolOutput) || exists(m.caCert, s256, keytoolOutput)
+	return exists(m.caCert, s1, keytoolOutput) || exists(m.caCert, s256, keytoolOutput), false
 }
 
 func (m *mkcert) installJava() {

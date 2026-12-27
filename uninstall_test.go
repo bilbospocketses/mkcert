@@ -10,8 +10,11 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/pem"
+	"fmt"
+	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -100,9 +103,10 @@ func TestUninstallKeepsTheCA(t *testing.T) {
 	}
 }
 
-// -uninstall said that the browsers' stores were done even where it had found
-// none to look in.
-func TestUninstallNamesOnlyTheNSSStoresItLookedIn(t *testing.T) {
+// -uninstall said that the browsers' stores were done where it had found none to
+// look in, where the CA was not there, and where it had left the CA behind
+// because certutil calls it invalid, as it does once the CA has expired.
+func TestUninstallSaysWhatItDidInTheNSSStores(t *testing.T) {
 	dbs, paths, profiles, browsers := nssDBs, firefoxPaths, FirefoxProfiles, NSSBrowsers
 	certutil, path := hasCertutil, certutilPath
 	defer func() {
@@ -111,30 +115,91 @@ func TestUninstallNamesOnlyTheNSSStoresItLookedIn(t *testing.T) {
 	}()
 	t.Setenv("TRUST_STORES", "nss")
 	NSSBrowsers = "test browser"
-	// A certutil that does not start: the CA counts as absent from the profile.
-	hasCertutil, certutilPath = true, filepath.Join(t.TempDir(), "certutil")
+	hasCertutil, certutilPath = true, os.Args[0]
+	t.Setenv(certutilEnv, "1")
 	m := newTestCA(t, &mkcert{})
 
-	browser, profile := t.TempDir(), t.TempDir()
-	if err := os.WriteFile(filepath.Join(profile, "cert9.db"), nil, 0600); err != nil {
-		t.Fatal(err)
-	}
+	const removed = "The local CA is now uninstalled from the test browser trust store(s)!"
+	const absent = "Note: the local CA was not installed in the test browser trust store(s)."
+	const unknown = "Warning: could not look for the CA in "
 	for _, c := range []struct {
-		name     string
-		browsers []string
-		profiles []string
-		want     bool
+		name    string
+		browser bool
+		stores  []string // what each profile's store holds: see fakeCertutil
+		want    []string
 	}{
-		{"no browser", nil, nil, false},
-		{"a browser without a profile", []string{browser}, nil, false},
-		{"a profile", nil, []string{profile}, true},
+		{"no browser", false, nil, nil},
+		{"a browser without a profile", true, nil, nil},
+		{"the CA", true, []string{"valid"}, []string{removed}},
+		{"an expired CA", true, []string{"expired"}, []string{removed}},
+		{"no CA", true, []string{"absent"}, []string{absent}},
+		{"a store that cannot be read", true, []string{"damaged"}, []string{unknown}},
+		{"the CA in one of two", true, []string{"absent", "valid"}, []string{removed}},
+		{"the CA beside a damaged store", true, []string{"damaged", "expired"}, []string{unknown, removed}},
+		{"no CA beside a damaged store", true, []string{"damaged", "absent"}, []string{unknown}},
 	} {
-		nssDBs, firefoxPaths, FirefoxProfiles = nil, c.browsers, c.profiles
+		nssDBs, firefoxPaths, FirefoxProfiles = nil, nil, nil
+		if c.browser {
+			firefoxPaths = []string{t.TempDir()}
+		}
+		for _, holds := range c.stores {
+			profile := t.TempDir()
+			for file, content := range map[string]string{"cert9.db": "", "holds": holds} {
+				if err := os.WriteFile(filepath.Join(profile, file), []byte(content), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			FirefoxProfiles = append(FirefoxProfiles, profile)
+		}
 		out := captureLog(t, m.uninstall)
-		if got := strings.Contains(out, "now uninstalled from the test browser trust store(s)"); got != c.want {
-			t.Errorf("%s: reported = %v, want %v: %q", c.name, got, c.want, out)
+		for _, text := range []string{removed, absent, unknown} {
+			if got, want := strings.Contains(out, text), slices.Contains(c.want, text); got != want {
+				t.Errorf("%s: said %q = %v, want %v: %q", c.name, text, got, want, out)
+			}
+		}
+		for i, profile := range FirefoxProfiles {
+			holds, err := os.ReadFile(filepath.Join(profile, "holds"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(holds) == "valid" || string(holds) == "expired" {
+				t.Errorf("%s: store %d still has the CA", c.name, i)
+			}
+			if named := strings.Contains(out, "sql:"+profile); named != (c.stores[i] == "damaged") {
+				t.Errorf("%s: store %d (%s) named = %v: %q", c.name, i, c.stores[i], named, out)
+			}
 		}
 	}
+}
+
+// fakeCertutil answers as certutil does for a store whose folder has a file
+// "holds" that says what is in it: a "valid" CA, an "expired" one, none
+// ("absent"), or nothing that can be read ("damaged").
+func fakeCertutil(args []string) (exitCode int) {
+	i := slices.Index(args, "-d")
+	file := filepath.Join(strings.TrimPrefix(args[i+1], "sql:"), "holds")
+	holds, err := os.ReadFile(file)
+	if err != nil {
+		log.Fatalln(err)
+	}
+	switch op := args[0]; {
+	case string(holds) == "damaged":
+		fmt.Fprintln(os.Stderr, "certutil: function failed: SEC_ERROR_BAD_DATABASE: security library: bad database.")
+	case string(holds) == "absent" && op == "-L":
+		fmt.Fprintln(os.Stderr, "certutil: Could not find cert: the CA\n: PR_FILE_NOT_FOUND_ERROR: File not found")
+	case string(holds) == "absent":
+		fmt.Fprintln(os.Stderr, `certutil: could not find certificate named "the CA": PR_FILE_NOT_FOUND_ERROR: File not found`)
+	case string(holds) == "expired" && op == "-V":
+		fmt.Println("certutil: certificate is invalid: Peer's Certificate has expired.")
+	default:
+		if op == "-D" {
+			if err := os.WriteFile(file, []byte("absent"), 0600); err != nil {
+				log.Fatalln(err)
+			}
+		}
+		return 0
+	}
+	return 255
 }
 
 // setUpKeytool makes this test binary the keytool. It answers every call with
@@ -177,6 +242,33 @@ func TestJavaWithoutCacertsIsSkipped(t *testing.T) {
 		out := captureLog(t, f)
 		if !strings.Contains(out, `no "cacerts" file`) || strings.Contains(out, "is now") {
 			t.Errorf("%s: %q", name, out)
+		}
+	}
+}
+
+// A plain run said that the state of Java's store was unknown, and then that the
+// CA was not installed there.
+func TestUnreadableJavaStoreIsNotCalledEmpty(t *testing.T) {
+	const unknown = "so its state is unknown"
+	const absent, hint = "not installed in the Java trust store", `Run "mkcert -install"`
+	setUpKeytool(t, "cacerts")
+	t.Setenv("CAROOT", t.TempDir())
+	dir := t.TempDir()
+	m := &mkcert{certFile: filepath.Join(dir, "c.pem"), keyFile: filepath.Join(dir, "k.pem")}
+	for _, c := range []struct {
+		name string
+		err  error
+		want []string
+	}{
+		{"a store without the CA", nil, []string{absent, hint}},
+		{"a store that cannot be read", &exitError{"exit status 1"}, []string{unknown}},
+	} {
+		runKeytool = func(...string) ([]byte, error) { return nil, c.err }
+		out := captureLog(t, func() { m.Run([]string{"a.test"}) })
+		for _, text := range []string{unknown, absent, hint} {
+			if got, want := strings.Contains(out, text), slices.Contains(c.want, text); got != want {
+				t.Errorf("%s: said %q = %v, want %v: %q", c.name, text, got, want, out)
+			}
 		}
 	}
 }

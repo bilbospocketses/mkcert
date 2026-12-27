@@ -80,6 +80,7 @@ func (m *mkcert) installPlatform() bool {
 
 func (m *mkcert) uninstallPlatform() bool {
 	if SystemTrustCommand == nil {
+		log.Print("Warning: the system store is not yet supported on this Linux, so the CA can't be uninstalled from it (if you ever installed it there)! ⚠️")
 		return false
 	}
 

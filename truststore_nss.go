@@ -132,17 +132,26 @@ func (m *mkcert) installNSS() bool {
 	return true
 }
 
-// uninstallNSS returns the number of stores it looked in.
-func (m *mkcert) uninstallNSS() int {
-	return m.forEachNSSProfile(func(profile string) {
-		err := exec.Command(certutilPath, "-V", "-d", profile, "-u", "L", "-n", m.caUniqueName()).Run()
+// uninstallNSS returns the number of stores there are, of those it removed the
+// CA from, and of those it could not look in, which it names.
+func (m *mkcert) uninstallNSS() (found, removed, unread int) {
+	found = m.forEachNSSProfile(func(profile string) {
+		// Not -V, which also fails for a CA that is there and has expired.
+		out, err := exec.Command(certutilPath, "-L", "-d", profile, "-n", m.caUniqueName()).CombinedOutput()
+		if bytes.Contains(out, []byte("Could not find cert")) {
+			return
+		}
 		if err != nil {
+			unread++
+			log.Printf("Warning: could not look for the CA in %s, so it may still be there: %s ⚠️\n%s", profile, err, out)
 			return
 		}
 		cmd := exec.Command(certutilPath, "-D", "-d", profile, "-n", m.caUniqueName())
-		out, err := execCertutil(cmd)
+		out, err = execCertutil(cmd)
 		fatalIfCmdErr(err, "certutil -D -d "+profile, out)
+		removed++
 	})
+	return found, removed, unread
 }
 
 // execCertutil will execute a "certutil" command and if needed re-execute

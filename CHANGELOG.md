@@ -34,6 +34,13 @@ changes; the original history is unchanged beneath them.
   the folder it looked in and ends with an error, because nothing was uninstalled.
 - `-uninstall` reports each kind of trust store it looked in, Java's included, and
   no longer reports the browsers' stores when it found none.
+- `-uninstall` now also removes an expired CA from the browsers' stores. It used to
+  leave it there and report it as uninstalled. It also says when the CA was not in
+  those stores, and names each store that it could not read.
+- On a Linux whose system store mkcert does not support, `-uninstall` now says so.
+  It used to say nothing.
+- When Java's trust store cannot be read, mkcert no longer adds that the CA is not
+  installed there, because it does not know.
 - With a `JAVA_HOME` that has `keytool` but no `cacerts` file, `-install` no longer
   ends with an error. `-install` and `-uninstall` say so and go on to the next store.
 - On a Linux with `dnf` and no `yum` command, `-install` now names the package that

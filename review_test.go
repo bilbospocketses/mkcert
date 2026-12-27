@@ -306,7 +306,13 @@ const mainEnv = "MKCERT_TEST_RUN_MAIN"
 // the file that gets the arguments, one per line.
 const keytoolEnv = "MKCERT_TEST_RUN_KEYTOOL"
 
+// certutilEnv makes this test binary a certutil: see fakeCertutil.
+const certutilEnv = "MKCERT_TEST_RUN_CERTUTIL"
+
 func TestMain(m *testing.M) {
+	if os.Getenv(certutilEnv) != "" && len(os.Args) > 2 && os.Args[2] == "-d" {
+		os.Exit(fakeCertutil(os.Args[1:]))
+	}
 	if path := os.Getenv(keytoolEnv); path != "" {
 		if err := os.WriteFile(path, []byte(strings.Join(os.Args[1:], "\n")+"\n"), 0600); err != nil {
 			log.Fatalln(err)

@@ -273,9 +273,11 @@ func (m *mkcert) Run(args []string) {
 			warning = true
 			log.Printf("Note: the local CA is not installed in the %s trust store.", NSSBrowsers)
 		}
-		if storeEnabled("java") && hasJava && !m.checkJava() {
-			warning = true
-			log.Println("Note: the local CA is not installed in the Java trust store.")
+		if storeEnabled("java") && hasJava {
+			if installed, warned := m.checkJava(); !installed && !warned {
+				warning = true
+				log.Println("Note: the local CA is not installed in the Java trust store.")
+			}
 		}
 		if warning {
 			log.Println("Run \"mkcert -install\" for certificates to be trusted automatically ⚠️")
@@ -382,7 +384,7 @@ func (m *mkcert) install() {
 		}
 	}
 	if storeEnabled("java") && hasJava {
-		if m.checkJava() {
+		if installed, _ := m.checkJava(); installed {
 			log.Println("The local CA is already installed in Java's trust store! 👍")
 		} else {
 			if !hasKeytool {
@@ -401,8 +403,13 @@ func (m *mkcert) install() {
 func (m *mkcert) uninstall() {
 	if storeEnabled("nss") && nssAvailable() {
 		if hasCertutil {
-			if m.uninstallNSS() > 0 {
+			found, removed, unread := m.uninstallNSS()
+			if removed > 0 {
 				log.Printf("The local CA is now uninstalled from the %s trust store(s)! 👋", NSSBrowsers)
+			} else if found > 0 && unread == 0 {
+				log.Printf("Note: the local CA was not installed in the %s trust store(s).", NSSBrowsers)
+			}
+			if found > 0 {
 				log.Print("")
 			}
 		} else if CertutilInstallHelp != "" {
