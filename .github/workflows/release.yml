@@ -60,15 +60,28 @@ jobs:
           set -euo pipefail
           notes="${RUNNER_TEMP:?}/notes.md"
           # Wrapped lines are joined: GitHub shows a line break in release notes
-          # as a line break.
+          # as a line break. A code block is passed on as it is, and a "## " line
+          # in it is not a heading.
           awk -v heading="## [${TAG#v}] - " '
             function flush() { if (text != "") print text; text = "" }
+            {
+              fence = rest = ""
+              if (match($0, /^ *(```+|~~~+)/)) {
+                fence = substr($0, 1, RLENGTH); sub(/^ +/, "", fence)
+                rest = substr($0, RLENGTH + 1)
+              }
+              code = block != ""
+              if (code) { if (index(fence, block) == 1 && rest ~ /^ *$/) block = "" }
+              else if (fence != "" && rest !~ /`/) { block = fence; code = 1 }
+            }
+            code        { if (inside) { flush(); seen = 1; print }; next }
             /^## /      { flush(); inside = index($0, heading) == 1; next }
             !inside     { next }
             /^$/        { flush(); if (seen) print ""; next }
                         { seen = 1 }
-            /^(#| *- )/ { flush(); text = $0; next }
-                        { sub(/^ +/, ""); text = text == "" ? $0 : text " " $0 }
+            /^(#| *(- |>|[0-9]+[.)] ))/ { flush(); text = $0; next }
+            text == ""  { text = $0; next }
+                        { sub(/^ +/, ""); text = text " " $0 }
             END         { flush() }
           ' CHANGELOG.md > "$notes"
           if ! grep -q '[^[:space:]]' "$notes"; then
