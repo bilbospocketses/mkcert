@@ -108,7 +108,8 @@ func (m *mkcert) installJava() {
 	fatalIfCmdErr(err, "keytool -importcert", out)
 }
 
-func (m *mkcert) uninstallJava() {
+// uninstallJava reports whether the CA was there to remove.
+func (m *mkcert) uninstallJava() bool {
 	args := []string{
 		"-delete",
 		"-alias", m.caUniqueName(),
@@ -117,9 +118,10 @@ func (m *mkcert) uninstallJava() {
 	}
 	out, err := execKeytool(exec.Command(keytoolPath, args...))
 	if bytes.Contains(out, []byte("does not exist")) {
-		return // cert didn't exist
+		return false
 	}
 	fatalIfCmdErr(err, "keytool -delete", out)
+	return true
 }
 
 // execKeytool will execute a "keytool" command and if needed re-execute

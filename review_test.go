@@ -14,6 +14,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"fmt"
 	"log"
 	"net"
 	"os"
@@ -306,6 +307,9 @@ const mainEnv = "MKCERT_TEST_RUN_MAIN"
 // the file that gets the arguments, one per line.
 const keytoolEnv = "MKCERT_TEST_RUN_KEYTOOL"
 
+// keytoolAbsentEnv makes that keytool answer that the store has no such alias.
+const keytoolAbsentEnv = "MKCERT_TEST_KEYTOOL_ABSENT"
+
 // certutilEnv makes this test binary a certutil: see fakeCertutil.
 const certutilEnv = "MKCERT_TEST_RUN_CERTUTIL"
 
@@ -316,6 +320,10 @@ func TestMain(m *testing.M) {
 	if path := os.Getenv(keytoolEnv); path != "" {
 		if err := os.WriteFile(path, []byte(strings.Join(os.Args[1:], "\n")+"\n"), 0600); err != nil {
 			log.Fatalln(err)
+		}
+		if os.Getenv(keytoolAbsentEnv) != "" {
+			fmt.Println("keytool error: java.lang.Exception: Alias <the CA> does not exist")
+			os.Exit(1)
 		}
 		os.Exit(0)
 	}

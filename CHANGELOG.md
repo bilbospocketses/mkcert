@@ -35,8 +35,10 @@ changes; the original history is unchanged beneath them.
 - `-uninstall` reports each kind of trust store it looked in, Java's included, and
   no longer reports the browsers' stores when it found none.
 - `-uninstall` now also removes an expired CA from the browsers' stores. It used to
-  leave it there and report it as uninstalled. It also says when the CA was not in
-  those stores, and names each store that it could not read.
+  leave it there and report it as uninstalled. It names each store that it could
+  not read.
+- `-uninstall` now says when the CA was not in the browsers' stores or in Java's. It
+  used to report it as uninstalled there.
 - On a Linux whose system store mkcert does not support, `-uninstall` now says so.
   It used to say nothing.
 - When Java's trust store cannot be read, mkcert no longer adds that the CA is not

@@ -429,8 +429,11 @@ func (m *mkcert) uninstall() {
 			log.Printf(`Warning: there is no "cacerts" file in JAVA_HOME (%s), so the CA can't be uninstalled from Java's trust store (if it was ever installed)! ⚠️`, javaHome)
 			log.Print("")
 		} else {
-			m.uninstallJava()
-			log.Print("The local CA is now uninstalled from Java's trust store! 👋")
+			if m.uninstallJava() {
+				log.Print("The local CA is now uninstalled from Java's trust store! 👋")
+			} else {
+				log.Print("Note: the local CA was not installed in Java's trust store.")
+			}
 			log.Print("")
 		}
 	}

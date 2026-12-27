@@ -233,6 +233,17 @@ func TestUninstallReportsJava(t *testing.T) {
 	}
 }
 
+// -uninstall said that the CA was now uninstalled also where Java never had it.
+func TestUninstallSaysThatJavaDidNotHaveTheCA(t *testing.T) {
+	setUpKeytool(t, "cacerts")
+	t.Setenv(keytoolAbsentEnv, "1")
+	m := newTestCA(t, &mkcert{})
+	out := captureLog(t, m.uninstall)
+	if !strings.Contains(out, "Note: the local CA was not installed in Java's trust store.") || strings.Contains(out, "now uninstalled") {
+		t.Errorf("%q", out)
+	}
+}
+
 // With a keytool and no cacerts under JAVA_HOME, -install and -uninstall ran
 // keytool on an empty path, and -install ended with its error.
 func TestJavaWithoutCacertsIsSkipped(t *testing.T) {
