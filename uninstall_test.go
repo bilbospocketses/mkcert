@@ -60,6 +60,21 @@ func TestInstallAloneOnlyInstalls(t *testing.T) {
 	}
 }
 
+// RFC 5280 wants a URL as RFC 3986 defines it, which has none of these four
+// characters. They used to go into the certificate as they were.
+func TestURLWithForbiddenCharactersIsRefused(t *testing.T) {
+	for _, name := range []string{`https://a.test/?q="b"`, "https://a.test/<", "https://a.test/?q=>", "https://a.test/?q=a|b"} {
+		if got, err := normalizeName(name); err == nil || !strings.Contains(err.Error(), "not allowed in a URL") {
+			t.Errorf("%s: got %q, error %v", name, got, err)
+		}
+	}
+	for _, name := range []string{"https://a.test/app?id=1", "https://a.test/a%7Cb", "me|x@a.test"} {
+		if got, err := normalizeName(name); err != nil || got != name {
+			t.Errorf("%s: got %q, error %v", name, got, err)
+		}
+	}
+}
+
 // These flags never sign anything, and used to drop the CSR without a word.
 func TestCSRRefusesFlagsThatSignNothing(t *testing.T) {
 	for _, name := range []string{"-uninstall", "-CAROOT", "-version", "-licenses"} {
@@ -89,6 +104,16 @@ func TestUninstallWithoutACAMakesNothing(t *testing.T) {
 	}
 	if pathExists(missing) {
 		t.Error("-uninstall made the CAROOT")
+	}
+}
+
+// -uninstall used to ignore a name and to uninstall the CA, so that no
+// certificate was trusted any more, instead of the one that was meant.
+func TestUninstallRefusesNames(t *testing.T) {
+	m := newTestCA(t, &mkcert{})
+	out, code := runMkcert(t, m.CAROOT, "-uninstall", "a.test")
+	if code != 1 || !strings.Contains(out, "ERROR: -uninstall takes no names") {
+		t.Errorf("exit code %d, output %q", code, out)
 	}
 }
 

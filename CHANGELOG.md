@@ -18,6 +18,13 @@ changes; the original history is unchanged beneath them.
 
 ## [Unreleased]
 
+### Changed
+
+- `-uninstall` together with a name is now refused. It used to ignore the name and
+  uninstall the CA.
+- A URL with `"`, `<`, `>` or `|` in it is now refused, because the standard for
+  certificates does not allow them there. They could end up in the certificate.
+
 ## [0.3.0] - 2026-12-27
 
 ### Added
