@@ -54,8 +54,13 @@ annotated-tag object, and give it a precise version comment (`# v7.0.1`, never
 ## Releases
 
 Releases are plain `vX.Y.Z` tags, from `v0.1.0`. `release.yml` refuses any other
-shape. Publishing a GitHub release builds the binaries for seven platforms,
-writes `mkcert-<tag>-SHA256SUMS.txt`, attests every artifact, and uploads them.
+shape. To cut a release, push its signed tag and do not create the GitHub release
+by hand. The tag builds the binaries for seven platforms, writes
+`mkcert-<tag>-SHA256SUMS.txt`, attests every artifact, and then publishes the
+release with all of them attached. Its notes are the version's section of
+`CHANGELOG.md`, which must be there before the tag. If a step fails, there is no
+release: run the failed job again, or fix the cause and use the next version,
+because a `v*` tag is never moved or deleted.
 
 ## Reporting bugs
 
