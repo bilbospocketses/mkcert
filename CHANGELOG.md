@@ -18,6 +18,8 @@ changes; the original history is unchanged beneath them.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-27
+
 ### Added
 
 - `-licenses` prints mkcert's license and the licenses of the parts by others in the
