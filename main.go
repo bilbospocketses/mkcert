@@ -412,7 +412,9 @@ func (m *mkcert) uninstall() {
 	if storeEnabled("nss") && nssAvailable() {
 		if hasCertutil {
 			found, removed, unread := m.uninstallNSS()
-			if removed > 0 {
+			if removed > 0 && unread > 0 {
+				log.Printf("The local CA is now uninstalled from the %s trust store(s) that could be read. Look at the warning above for the others.", NSSBrowsers)
+			} else if removed > 0 {
 				log.Printf("The local CA is now uninstalled from the %s trust store(s)! 👋", NSSBrowsers)
 			} else if found > 0 && unread == 0 {
 				log.Printf("Note: the local CA was not installed in the %s trust store(s).", NSSBrowsers)

@@ -138,7 +138,7 @@ func (m *mkcert) uninstallNSS() (found, removed, unread int) {
 	found = m.forEachNSSProfile(func(profile string) {
 		// Not -V, which also fails for a CA that is there and has expired.
 		out, err := exec.Command(certutilPath, "-L", "-d", profile, "-n", m.caUniqueName()).CombinedOutput()
-		if bytes.Contains(out, []byte("Could not find cert")) {
+		if err != nil && bytes.Contains(out, []byte("Could not find cert")) {
 			return
 		}
 		if err != nil {

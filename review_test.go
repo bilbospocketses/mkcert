@@ -314,6 +314,9 @@ const keytoolAbsentEnv = "MKCERT_TEST_KEYTOOL_ABSENT"
 const certutilEnv = "MKCERT_TEST_RUN_CERTUTIL"
 
 func TestMain(m *testing.M) {
+	if strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe") == "keytool" {
+		os.Exit(fakeKeytool(os.Args[1:]))
+	}
 	if os.Getenv(certutilEnv) != "" && len(os.Args) > 2 && os.Args[2] == "-d" {
 		os.Exit(fakeCertutil(os.Args[1:]))
 	}

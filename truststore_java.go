@@ -115,9 +115,11 @@ func (m *mkcert) uninstallJava() bool {
 		"-alias", m.caUniqueName(),
 		"-keystore", cacertsPath,
 		"-storepass", storePass,
+		"-J-Duser.language=en", // for the answer that is looked for below
 	}
 	out, err := execKeytool(exec.Command(keytoolPath, args...))
-	if bytes.Contains(out, []byte("does not exist")) {
+	// "Keystore file does not exist" is another answer, and an error.
+	if err != nil && bytes.Contains(out, []byte("Alias <")) && bytes.Contains(out, []byte("> does not exist")) {
 		return false
 	}
 	fatalIfCmdErr(err, "keytool -delete", out)

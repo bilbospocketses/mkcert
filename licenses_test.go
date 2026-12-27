@@ -5,6 +5,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"unicode"
+
+	"golang.org/x/net/idna"
 )
 
 // words returns the text of a file with every run of white space as one space,
@@ -51,16 +54,20 @@ func TestTheNoticesNameEveryPart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	targets := regexp.MustCompile(`(?m)^ +build (\w+) +(\w+)( +\d)?\r?$`).FindAllStringSubmatch(string(workflow), -1)
+	targets := regexp.MustCompile(`(?m)^ +build (\w+) +(\w+)(?: +(\d))?\r?$`).FindAllStringSubmatch(string(workflow), -1)
 	if len(targets) < 7 {
 		t.Fatalf("found only the targets %q in release.yml", targets)
 	}
 	parts := map[string]string{} // "module version" to the module's folder
 	for _, target := range targets {
 		cmd := exec.Command("go", "list", "-deps", "-f", "{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}}\t{{.Dir}}{{end}}{{end}}", ".")
-		cmd.Env = append(os.Environ(), "GOOS="+target[1], "GOARCH="+target[2], "CGO_ENABLED=0")
+		cmd.Env = append(os.Environ(), "GOOS="+target[1], "GOARCH="+target[2], "GOARM="+target[3], "CGO_ENABLED=0")
 		out, err := cmd.Output()
 		if err != nil {
+			var exit *exec.ExitError
+			if errors.As(err, &exit) {
+				t.Logf("%s", exit.Stderr)
+			}
 			t.Fatalf("go list for %s/%s: %v", target[1], target[2], err)
 		}
 		for _, line := range strings.Split(string(out), "\n") {
@@ -96,8 +103,15 @@ func TestTheNoticesNameEveryPart(t *testing.T) {
 	if !strings.Contains(notices, "| Go standard library and runtime | "+toolchain[1]+" |") {
 		t.Errorf("THIRD-PARTY-NOTICES.md is not for Go %s: look for new notices of others in its library", toolchain[1])
 	}
-	if !strings.Contains(notices, "data files of Unicode "+unicode.Version+" ") || !strings.Contains(notices, "UNICODE LICENSE V3") {
-		t.Errorf("THIRD-PARTY-NOTICES.md does not name the data of Unicode %s with its license", unicode.Version)
+	for source, version := range map[string]string{"Go": unicode.Version, "golang.org/x/net": idna.UnicodeVersion} {
+		if !strings.Contains(notices, "data files of Unicode "+version+" ") {
+			t.Errorf("THIRD-PARTY-NOTICES.md does not name the data of Unicode %s, which %s has", version, source)
+		}
+	}
+	for _, text := range []string{"UNICODE LICENSE V3", "without prior written authorization of the copyright holder."} {
+		if !strings.Contains(notices, text) {
+			t.Errorf("THIRD-PARTY-NOTICES.md does not have the whole license of Unicode: %q", text)
+		}
 	}
 }
 

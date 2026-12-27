@@ -13,7 +13,9 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -120,6 +122,7 @@ func TestUninstallSaysWhatItDidInTheNSSStores(t *testing.T) {
 	m := newTestCA(t, &mkcert{})
 
 	const removed = "The local CA is now uninstalled from the test browser trust store(s)!"
+	const partly = "The local CA is now uninstalled from the test browser trust store(s) that could be read."
 	const absent = "Note: the local CA was not installed in the test browser trust store(s)."
 	const unknown = "Warning: could not look for the CA in "
 	for _, c := range []struct {
@@ -130,12 +133,14 @@ func TestUninstallSaysWhatItDidInTheNSSStores(t *testing.T) {
 	}{
 		{"no browser", false, nil, nil},
 		{"a browser without a profile", true, nil, nil},
+		{"a profile without the browser's folder", false, []string{"valid"}, []string{removed}},
 		{"the CA", true, []string{"valid"}, []string{removed}},
 		{"an expired CA", true, []string{"expired"}, []string{removed}},
+		{"a CA with certutil's answer in its name", true, []string{"odd"}, []string{removed}},
 		{"no CA", true, []string{"absent"}, []string{absent}},
 		{"a store that cannot be read", true, []string{"damaged"}, []string{unknown}},
 		{"the CA in one of two", true, []string{"absent", "valid"}, []string{removed}},
-		{"the CA beside a damaged store", true, []string{"damaged", "expired"}, []string{unknown, removed}},
+		{"the CA beside a damaged store", true, []string{"damaged", "expired"}, []string{unknown, partly}},
 		{"no CA beside a damaged store", true, []string{"damaged", "absent"}, []string{unknown}},
 	} {
 		nssDBs, firefoxPaths, FirefoxProfiles = nil, nil, nil
@@ -152,7 +157,7 @@ func TestUninstallSaysWhatItDidInTheNSSStores(t *testing.T) {
 			FirefoxProfiles = append(FirefoxProfiles, profile)
 		}
 		out := captureLog(t, m.uninstall)
-		for _, text := range []string{removed, absent, unknown} {
+		for _, text := range []string{removed, partly, absent, unknown} {
 			if got, want := strings.Contains(out, text), slices.Contains(c.want, text); got != want {
 				t.Errorf("%s: said %q = %v, want %v: %q", c.name, text, got, want, out)
 			}
@@ -162,7 +167,7 @@ func TestUninstallSaysWhatItDidInTheNSSStores(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if string(holds) == "valid" || string(holds) == "expired" {
+			if string(holds) == "valid" || string(holds) == "expired" || string(holds) == "odd" {
 				t.Errorf("%s: store %d still has the CA", c.name, i)
 			}
 			if named := strings.Contains(out, "sql:"+profile); named != (c.stores[i] == "damaged") {
@@ -170,11 +175,18 @@ func TestUninstallSaysWhatItDidInTheNSSStores(t *testing.T) {
 			}
 		}
 	}
+
+	// A certutil that does not start gives an error and no output.
+	certutilPath = filepath.Join(t.TempDir(), "missing")
+	out := captureLog(t, m.uninstall)
+	if strings.Count(out, unknown) != len(FirefoxProfiles) || strings.Contains(out, absent) || strings.Contains(out, "now uninstalled") {
+		t.Errorf("a certutil that does not start: %q", out)
+	}
 }
 
 // fakeCertutil answers as certutil does for a store whose folder has a file
 // "holds" that says what is in it: a "valid" CA, an "expired" one, none
-// ("absent"), or nothing that can be read ("damaged").
+// ("absent"), one with an "odd" name, or nothing that can be read ("damaged").
 func fakeCertutil(args []string) (exitCode int) {
 	i := slices.Index(args, "-d")
 	file := filepath.Join(strings.TrimPrefix(args[i+1], "sql:"), "holds")
@@ -192,6 +204,9 @@ func fakeCertutil(args []string) (exitCode int) {
 	case string(holds) == "expired" && op == "-V":
 		fmt.Println("certutil: certificate is invalid: Peer's Certificate has expired.")
 	default:
+		if string(holds) == "odd" && op == "-L" {
+			fmt.Println(`Subject: "CN=certutil: Could not find cert: me"`)
+		}
 		if op == "-D" {
 			if err := os.WriteFile(file, []byte("absent"), 0600); err != nil {
 				log.Fatalln(err)
@@ -242,6 +257,86 @@ func TestUninstallSaysThatJavaDidNotHaveTheCA(t *testing.T) {
 	if !strings.Contains(out, "Note: the local CA was not installed in Java's trust store.") || strings.Contains(out, "now uninstalled") {
 		t.Errorf("%q", out)
 	}
+}
+
+// keytool answers in the language of the system, and -uninstall took its answer
+// in any but English for an error. It ended there, and the CA stayed in the
+// system store, which comes after Java's.
+func TestUninstallUnderstandsKeytool(t *testing.T) {
+	const removed = "now uninstalled from Java's trust store"
+	const absent = "Note: the local CA was not installed in Java's trust store."
+	m := newTestCA(t, &mkcert{})
+	for _, c := range []struct {
+		holds string // what the store holds: see fakeKeytool
+		code  int
+		want  string
+	}{
+		{"valid", 0, removed},
+		{"absent", 0, absent},
+		{"gone", 1, "Keystore file does not exist"},
+	} {
+		cmd := exec.Command(os.Args[0], "-uninstall")
+		cmd.Env = append(os.Environ(), mainEnv+"=1", "TRUST_STORES=java", "CAROOT="+m.CAROOT, "JAVA_HOME="+fakeJavaHome(t, c.holds))
+		out, _ := cmd.CombinedOutput()
+		if code := cmd.ProcessState.ExitCode(); code != c.code {
+			t.Errorf("%s: exit code %d, want %d: %q", c.holds, code, c.code, out)
+		}
+		for _, text := range []string{removed, absent, "Keystore file does not exist"} {
+			if got, want := strings.Contains(string(out), text), text == c.want; got != want {
+				t.Errorf("%s: said %q = %v, want %v: %q", c.holds, text, got, want, out)
+			}
+		}
+	}
+}
+
+// fakeJavaHome makes a JAVA_HOME whose keytool is this test binary, which knows
+// itself by that name: see TestMain and fakeKeytool.
+func fakeJavaHome(t *testing.T, holds string) string {
+	t.Helper()
+	self, err := os.ReadFile(os.Args[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, keytool := t.TempDir(), "keytool"
+	if runtime.GOOS == "windows" {
+		keytool += ".exe"
+	}
+	for path, content := range map[string][]byte{
+		filepath.Join(home, "bin", keytool):               self,
+		filepath.Join(home, "lib", "security", "cacerts"): []byte(holds),
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, content, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return home
+}
+
+// fakeKeytool answers "keytool -delete" as a German Java does for a cacerts file
+// that says what is in it: a "valid" CA, none ("absent"), or that the file is
+// not there any more ("gone"). Its answer for a CA that it removes holds the
+// words for one that is not there.
+func fakeKeytool(args []string) (exitCode int) {
+	english := slices.Contains(args, "-J-Duser.language=en")
+	holds, err := os.ReadFile(args[slices.Index(args, "-keystore")+1])
+	if err != nil {
+		log.Fatalln(err)
+	}
+	switch {
+	case string(holds) == "valid":
+		fmt.Println("Alias <another CA> does not exist")
+		return 0
+	case string(holds) == "gone":
+		fmt.Println("keytool error: java.lang.Exception: Keystore file does not exist: cacerts")
+	case english:
+		fmt.Println("keytool error: java.lang.Exception: Alias <the CA> does not exist")
+	default:
+		fmt.Println("keytool-Fehler: java.lang.Exception: Alias <the CA> ist nicht vorhanden")
+	}
+	return 1
 }
 
 // With a keytool and no cacerts under JAVA_HOME, -install and -uninstall ran

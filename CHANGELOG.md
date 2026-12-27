@@ -47,6 +47,9 @@ changes; the original history is unchanged beneath them.
   used to report it as uninstalled there.
 - On a Linux whose system store mkcert does not support, `-uninstall` now says so.
   It used to say nothing.
+- With a Java that does not speak English and whose store does not hold the CA,
+  `-uninstall` no longer ends with an error there. It used to leave the CA in the
+  system store, which comes after Java's.
 - When Java's trust store cannot be read, mkcert no longer adds that the CA is not
   installed there, because it does not know.
 - With a `JAVA_HOME` that has `keytool` but no `cacerts` file, `-install` no longer
