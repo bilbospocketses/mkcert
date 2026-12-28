@@ -204,6 +204,11 @@ func main() {
 	if *csrFlag != "" && flag.NArg() != 0 {
 		log.Fatalln("ERROR: can't specify extra arguments when using -csr")
 	}
+	for _, name := range flag.Args() {
+		if strings.HasPrefix(name, "-") {
+			log.Fatalf("ERROR: %q can't be a name, because it starts with a dash; options go before the names", name)
+		}
+	}
 	if *daysFlag < 0 {
 		log.Fatalln("ERROR: -days must be a positive number of days")
 	}

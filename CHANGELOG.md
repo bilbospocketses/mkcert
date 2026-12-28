@@ -25,6 +25,9 @@ changes; the original history is unchanged beneath them.
 - A URL given as a name with `"`, `<`, `>` or `|` in it is now refused, because the
   standard for certificates does not allow them there. They could end up in the
   certificate.
+- A name that starts with a dash is now refused. An option after the first name,
+  as in `mkcert example.org -rsa`, used to become a name in the certificate and
+  did nothing else.
 
 ## [0.3.0] - 2026-12-27
 

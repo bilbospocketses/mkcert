@@ -118,6 +118,21 @@ func TestUninstallRefusesNames(t *testing.T) {
 	}
 }
 
+// Options end at the first name, so one after it used to become a name in an
+// ordinary certificate, and what it asked for was not done.
+func TestOptionAfterANameIsRefused(t *testing.T) {
+	for _, args := range [][]string{{"a.test", "-rsa"}, {"a.test", "-uninstall"}, {"-install", "a.test", "--days", "30"}} {
+		caRoot := t.TempDir()
+		out, code := runMkcert(t, caRoot, args...)
+		if code != 1 || !strings.Contains(out, "options go before the names") {
+			t.Errorf("%q: exit code %d, output %q", args, code, out)
+		}
+		if pathExists(filepath.Join(caRoot, rootName)) {
+			t.Errorf("%q: a CA was created anyway", args)
+		}
+	}
+}
+
 func TestUninstallKeepsTheCA(t *testing.T) {
 	m := newTestCA(t, &mkcert{})
 	out, code := runMkcert(t, m.CAROOT, "-uninstall")
