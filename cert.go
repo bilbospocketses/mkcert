@@ -338,7 +338,7 @@ func (m *mkcert) makeCertFromCSR() {
 		if name, err := normalizeName(csr.Subject.CommonName); err == nil {
 			addSAN(tpl, name)
 		} else {
-			log.Printf("Warning: the CSR requests no names and its Common Name cannot be used as one, so TLS clients will not accept this certificate for any server: %s", err)
+			log.Printf("Warning: the CSR requests no names and its Common Name %q is not one, so TLS clients will not accept this certificate for any server", csr.Subject.CommonName)
 		}
 	}
 
