@@ -195,11 +195,19 @@ func main() {
 	if *installFlag && *uninstallFlag {
 		log.Fatalln("ERROR: you can't set -install and -uninstall at the same time")
 	}
+	if *uninstallFlag && flag.NArg() != 0 {
+		log.Fatalln("ERROR: -uninstall takes no names, because it uninstalls the local CA and not a certificate; nothing was uninstalled")
+	}
 	if *ecdsaFlag && *rsaFlag || *ecdsaFlag && *mldsaFlag || *rsaFlag && *mldsaFlag {
 		log.Fatalln("ERROR: you can only set one of -ecdsa, -rsa and -mldsa")
 	}
 	if *csrFlag != "" && flag.NArg() != 0 {
 		log.Fatalln("ERROR: can't specify extra arguments when using -csr")
+	}
+	for _, name := range flag.Args() {
+		if strings.HasPrefix(name, "-") {
+			log.Fatalf("ERROR: %q can't be a name, because it starts with a dash; options go before the names", name)
+		}
 	}
 	if *daysFlag < 0 {
 		log.Fatalln("ERROR: -days must be a positive number of days")
@@ -325,6 +333,9 @@ func normalizeName(name string) (string, error) {
 		return name, nil
 	}
 	if uriName, err := url.Parse(name); err == nil && uriName.Scheme != "" && uriName.Host != "" {
+		if strings.ContainsAny(name, `"<>|`) {
+			return "", fmt.Errorf(`%q has a character that is not allowed in a URL: ", <, > or |`, name)
+		}
 		return name, nil
 	}
 	punycode, err := idna.ToASCII(name)
