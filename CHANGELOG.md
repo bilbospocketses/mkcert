@@ -18,6 +18,8 @@ changes; the original history is unchanged beneath them.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-30
+
 ### Changed
 
 - `-uninstall` together with a name is now refused. It used to ignore the name and
