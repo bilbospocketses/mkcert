@@ -18,6 +18,23 @@ changes; the original history is unchanged beneath them.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-31
+
+NIST moved its end dates for older encryption forward on 30 December 2026. mkcert
+follows them. Existing CAs and certificates keep working, and new keys are still
+ECDSA P-384.
+
+### Added
+
+- A note when an existing CA, or the CSR given with `-csr`, has a key on a curve
+  smaller than 384 bits, such as P-256 or Ed25519. NIST recommends replacing those
+  now. mkcert still makes the certificate.
+
+### Changed
+
+- **A new RSA or ECDSA CA never runs past 31 December 2032**, was 2035. NIST plans to
+  disallow those keys after that day. An ML-DSA CA still lasts 10 years.
+
 ## [0.4.0] - 2026-12-30
 
 ### Changed

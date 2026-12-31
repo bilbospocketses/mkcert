@@ -221,10 +221,15 @@ New CAs and certificates use ECDSA P-384 keys. An existing CA keeps its own key
 and goes on signing with it, whatever type a new certificate has. mkcert does not
 make P-256 keys: browsers stop trusting public CAs that use them in March 2027.
 
-[NIST IR 8547](https://csrc.nist.gov/pubs/ir/8547/final) deprecates RSA and ECDSA
-after 2030 and disallows them after 2035, because a large quantum computer could
-forge their signatures. A new RSA or ECDSA CA therefore lasts 10 years, but never
-past 31 December 2035.
+In December 2026 [NIST moved its end dates forward](https://csrc.nist.gov/projects/crypto-transitions),
+because of progress toward a large quantum computer and new attacks found with AI:
+
+- Curves smaller than 384 bits, such as P-256 and Ed25519, are deprecated now and
+  disallowed after 2027. mkcert prints a note when an existing CA or a CSR has such
+  a key, and goes on.
+- RSA and P-384 are deprecated after 2028, and NIST plans to disallow them after 2032.
+  A new RSA or ECDSA CA therefore lasts 10 years, but never past 31 December 2032.
+  An existing CA keeps its end date.
 
 `-mldsa` makes certificates with ML-DSA-87, the quantum-safe replacement. It is
 experimental. In December 2026 Chrome 159 and Node.js 24 accepted such
