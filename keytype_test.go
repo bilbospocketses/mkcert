@@ -8,12 +8,15 @@ import (
 	"bytes"
 	"crypto"
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/mldsa"
+	"crypto/rand"
 	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/asn1"
+	"encoding/pem"
 	"os"
 	"path/filepath"
 	"slices"
@@ -71,20 +74,20 @@ func TestKeyTypes(t *testing.T) {
 	}
 }
 
-func TestClassicalCAsEndBy2035(t *testing.T) {
+func TestClassicalCAsEndBy2032(t *testing.T) {
 	date := func(y, m, d int) time.Time { return time.Date(y, time.Month(m), d, 12, 0, 0, 0, time.UTC) }
-	end := time.Date(2035, 12, 31, 23, 59, 59, 0, time.UTC)
+	end := time.Date(2032, 12, 31, 23, 59, 59, 0, time.UTC)
 	for _, c := range []struct {
 		name        string
 		now         time.Time
 		quantumSafe bool
 		want        time.Time
 	}{
-		{"ten years fit", date(2025, 12, 1), false, date(2035, 12, 1)},
+		{"ten years fit", date(2022, 12, 1), false, date(2032, 12, 1)},
 		{"capped", date(2026, 12, 24), false, end},
-		{"capped on the last day", date(2035, 12, 31), false, end},
+		{"capped on the last day", date(2032, 12, 31), false, end},
 		{"ML-DSA is not capped", date(2026, 12, 24), true, date(2036, 12, 24)},
-		{"ML-DSA works after 2035", date(2036, 1, 1), true, date(2046, 1, 1)},
+		{"ML-DSA works after 2032", date(2033, 1, 1), true, date(2043, 1, 1)},
 		// 1 March in UTC, which is what a certificate holds.
 		{"leap day west of UTC", time.Date(2028, 2, 29, 22, 0, 0, 0, time.FixedZone("", -5*60*60)), true,
 			time.Date(2038, 3, 1, 3, 0, 0, 0, time.UTC)},
@@ -95,8 +98,8 @@ func TestClassicalCAsEndBy2035(t *testing.T) {
 			}
 		})
 	}
-	if _, err := caExpiration(date(2036, 1, 1), false); err == nil || !strings.Contains(err.Error(), "-mldsa") {
-		t.Errorf("after 2035 a new RSA or ECDSA CA gave %v, want an error naming -mldsa", err)
+	if _, err := caExpiration(date(2033, 1, 1), false); err == nil || !strings.Contains(err.Error(), "-mldsa") {
+		t.Errorf("after 2032 a new RSA or ECDSA CA gave %v, want an error naming -mldsa", err)
 	}
 
 	// The CAs mkcert really makes: ten years, or the end date if that is
@@ -110,6 +113,103 @@ func TestClassicalCAsEndBy2035(t *testing.T) {
 		if !m.caCert.NotAfter.Equal(want) {
 			t.Errorf("%s: the CA ends on %v, want %v", c.name, m.caCert.NotAfter, want)
 		}
+	}
+}
+
+// mkcert makes no key on a curve under 384 bits, but an older CA or a CSR can
+// have one. It still works, with a note.
+func TestSmallCurvesGetANote(t *testing.T) {
+	ec := func(curve elliptic.Curve) crypto.Signer {
+		key, err := ecdsa.GenerateKey(curve, rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return key
+	}
+	_, ed, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 3072)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mldsaKey, err := mldsa.GenerateKey(mldsa.MLDSA87())
+	if err != nil {
+		t.Fatal(err)
+	}
+	encode := func(path, kind string, der []byte) {
+		block := &pem.Block{Type: kind, Bytes: der}
+		if err := os.WriteFile(path, pem.EncodeToMemory(block), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, c := range []struct {
+		name string // the name in the note, if there is to be one
+		key  crypto.Signer
+		note bool
+	}{
+		{"P-224", ec(elliptic.P224()), true},
+		{"P-256", ec(elliptic.P256()), true},
+		{"Ed25519", ed, true},
+		{"P-384", ec(elliptic.P384()), false},
+		{"P-521", ec(elliptic.P521()), false},
+		{"RSA", rsaKey, false},
+		{"ML-DSA", mldsaKey, false},
+	} {
+		check := func(t *testing.T, out string, code int, certFile, subject string) {
+			t.Helper()
+			if code != 0 {
+				t.Fatalf("exit code %d, output %q", code, out)
+			}
+			readCert(t, certFile)
+			want := 0
+			if c.note {
+				want = 1
+			}
+			if got := strings.Count(out, "NIST"); got != want {
+				t.Errorf("%d notes, want %d: %q", got, want, out)
+			}
+			if c.note && !(strings.Contains(out, subject) && strings.Contains(out, "has a key of type "+c.name+",")) {
+				t.Errorf("the note does not name %q and %s: %q", subject, c.name, out)
+			}
+		}
+
+		t.Run("CA "+c.name, func(t *testing.T) {
+			caRoot, dir := t.TempDir(), t.TempDir()
+			tpl, err := (&mkcert{}).newCATemplate([]byte{1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			der, err := x509.CreateCertificate(rand.Reader, tpl, tpl, c.key.Public(), c.key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			keyDER, err := x509.MarshalPKCS8PrivateKey(c.key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			encode(filepath.Join(caRoot, rootName), "CERTIFICATE", der)
+			encode(filepath.Join(caRoot, rootKeyName), "PRIVATE KEY", keyDER)
+
+			certFile := filepath.Join(dir, "c.pem")
+			out, code := runMkcert(t, caRoot, "-cert-file", certFile, "-key-file", filepath.Join(dir, "k.pem"), "a.test")
+			check(t, out, code, certFile, "the CA in")
+		})
+
+		t.Run("CSR "+c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			tpl := &x509.CertificateRequest{DNSNames: []string{"a.test"}}
+			der, err := x509.CreateCertificateRequest(rand.Reader, tpl, c.key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			csrFile, certFile := filepath.Join(dir, "in.csr"), filepath.Join(dir, "c.pem")
+			encode(csrFile, "CERTIFICATE REQUEST", der)
+			out, code := runMkcert(t, t.TempDir(), "-csr", csrFile, "-cert-file", certFile)
+			check(t, out, code, certFile, "the CSR")
+		})
 	}
 }
 

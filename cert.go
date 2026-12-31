@@ -7,6 +7,7 @@ package main
 import (
 	"crypto"
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/mldsa"
 	"crypto/rand"
@@ -214,6 +215,23 @@ func (m *mkcert) noteKeyType() {
 	if m.rsa && ca != x509.RSA || m.mldsa && ca != x509.MLDSA {
 		log.Printf("Note: the CA in %q already exists and signs with its own %s key. For a CA of the type you asked for, set $CAROOT to an empty folder.", m.CAROOT, ca)
 	}
+	if curve := smallCurve(m.caCert.PublicKey); curve != "" {
+		log.Printf("Note: the CA in %q has a key of type %s, which NIST recommends replacing now. For a CA with a stronger key, set $CAROOT to an empty folder.", m.CAROOT, curve)
+	}
+}
+
+// smallCurve returns the name of pub's elliptic curve if it is smaller than 384
+// bits, and "" for any other key. NIST deprecated those curves in December 2026.
+func smallCurve(pub crypto.PublicKey) string {
+	switch k := pub.(type) {
+	case *ecdsa.PublicKey:
+		if p := k.Curve.Params(); p.BitSize < 384 {
+			return p.Name
+		}
+	case ed25519.PublicKey:
+		return "Ed25519"
+	}
+	return ""
 }
 
 // sanitizeFileName reduces a certificate subject to a single safe path element.
@@ -315,6 +333,9 @@ func (m *mkcert) makeCertFromCSR() {
 	csr, err := x509.ParseCertificateRequest(csrPEM.Bytes)
 	fatalIfErr(err, "failed to parse the CSR")
 	fatalIfErr(csr.CheckSignature(), "invalid CSR signature")
+	if curve := smallCurve(csr.PublicKey); curve != "" {
+		log.Printf("Note: the CSR has a key of type %s, which NIST recommends replacing now. Use a P-384 key instead if you can.", curve)
+	}
 
 	expiration := m.leafExpiration()
 	tpl := &x509.Certificate{
@@ -533,8 +554,9 @@ func (m *mkcert) newCATemplate(skid []byte) (*x509.Certificate, error) {
 }
 
 // classicalCAEnd is the last moment a new RSA or ECDSA CA may be valid. NIST
-// IR 8547 disallows both algorithms after 2035.
-var classicalCAEnd = time.Date(2035, 12, 31, 23, 59, 59, 0, time.UTC)
+// plans to disallow both algorithms after 2032, and its page replaces the dates
+// of IR 8547: https://csrc.nist.gov/projects/crypto-transitions
+var classicalCAEnd = time.Date(2032, 12, 31, 23, 59, 59, 0, time.UTC)
 
 // caExpiration returns a new CA's notAfter: 10 years, but no later than
 // classicalCAEnd unless the CA has a quantum-safe key.
