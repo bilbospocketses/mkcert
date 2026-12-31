@@ -222,7 +222,8 @@ and goes on signing with it, whatever type a new certificate has. mkcert does no
 make P-256 keys: browsers stop trusting public CAs that use them in March 2027.
 
 In December 2026 [NIST moved its end dates forward](https://csrc.nist.gov/projects/crypto-transitions),
-because of progress toward a large quantum computer and new attacks found with AI:
+because of progress toward a large quantum computer and newly disclosed advances in
+breaking traditional public-key algorithms:
 
 - Curves smaller than 384 bits, such as P-256 and Ed25519, are deprecated now and
   disallowed after 2027. mkcert prints a note when an existing CA or a CSR has such
