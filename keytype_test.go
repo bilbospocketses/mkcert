@@ -134,6 +134,10 @@ func TestSmallCurvesGetANote(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	mldsaKey, err := mldsa.GenerateKey(mldsa.MLDSA87())
+	if err != nil {
+		t.Fatal(err)
+	}
 	encode := func(path, kind string, der []byte) {
 		block := &pem.Block{Type: kind, Bytes: der}
 		if err := os.WriteFile(path, pem.EncodeToMemory(block), 0600); err != nil {
@@ -152,6 +156,7 @@ func TestSmallCurvesGetANote(t *testing.T) {
 		{"P-384", ec(elliptic.P384()), false},
 		{"P-521", ec(elliptic.P521()), false},
 		{"RSA", rsaKey, false},
+		{"ML-DSA", mldsaKey, false},
 	} {
 		check := func(t *testing.T, out string, code int, certFile, subject string) {
 			t.Helper()
